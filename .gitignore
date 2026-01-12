@@ -9,7 +9,7 @@ __pycache__/
 # Distribution / packaging
 .Python
 env/
-venv/
+.venv/
 ENV/
 build/
 develop-eggs/
@@ -90,3 +90,7 @@ Desktop.ini
 
 # Sphinx documentation
 docs/_build/
+
+#adk
+.adk/
+data/
