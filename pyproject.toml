@@ -15,6 +15,14 @@ dependencies = [
     "llama-index-embeddings-dashscope>=0.4.1",
     "llama-index-vector-stores-milvus>=0.9.5",
     "llama-index-llms-dashscope>=0.5.1",
+    "langchain>=1.2.3",
+    "langchain-text-splitters>=1.1.0",
+    "unstructured[pdf]>=0.18.27",
+    "langchain-community>=0.4.1",
+    "langchain-openai>=1.1.7",
+    "faiss-cpu>=1.13.2",
+    "rank-bm25>=0.2.2",
+    "lazy-loader>=0.4",
 ]
 
 [build-system]

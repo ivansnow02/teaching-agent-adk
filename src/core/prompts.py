@@ -1,3 +1,5 @@
+import os
+import tomllib
 from typing import Any, Dict, Optional
 from jinja2 import Template, Environment, FileSystemLoader
 from .exceptions import PromptError
@@ -59,3 +61,30 @@ def render_prompt(template_str: str, **kwargs: Any) -> str:
     快速渲染 Prompt 的便捷函数。
     """
     return PromptTemplate(template_str=template_str).render(**kwargs)
+
+
+def load_agent_config(module_path: str, agent_config_key: str) -> Dict[str, Any]:
+    """
+    加载指定模块目录下的 prompts.toml 配置文件。
+
+    Args:
+        module_path: 模块路径，通常传 __file__
+        agent_config_key: TOML 配置中的 section key
+
+    Returns:
+        Dict: 配置字典
+    """
+    current_dir = os.path.dirname(os.path.abspath(module_path))
+    prompts_path = os.path.join(current_dir, "prompts.toml")
+
+    if not os.path.exists(prompts_path):
+        raise FileNotFoundError(f"Config file not found: {prompts_path}")
+
+    try:
+        with open(prompts_path, "rb") as f:
+            data = tomllib.load(f)
+            if agent_config_key not in data:
+                raise KeyError(f"Key '{agent_config_key}' not found in {prompts_path}")
+            return data[agent_config_key]
+    except Exception as e:
+        raise RuntimeError(f"Failed to load config from {prompts_path}: {e}")

@@ -1,11 +1,8 @@
-from authlib.oauth2.rfc7523.validator import logger
-import os
-import tomllib
 from typing import List, Optional, Any
 from core.llm_adapter import LLMAdapter
+from core.prompts import PromptTemplate, load_agent_config
 from google.adk.agents import LlmAgent
-from agents import time_agent
-from agents.rag_agent import rag_agent
+from agents import time_agent, logger, rag_agent
 
 
 class RouterAgent:
@@ -14,7 +11,7 @@ class RouterAgent:
     通过 LlmAgent 的 sub_agents 属性实现自动委派。
     """
 
-    def __init__(self, agents: List[LlmAgent], model: Optional[Any] = None):
+    def __init__(self, agents: List, model: Optional[Any] = None):
         """
         初始化 RouterAgent (Coordinator)。
 
@@ -22,9 +19,10 @@ class RouterAgent:
             agents: 子 Agent 列表。
             model: 使用的模型实例。
         """
-        self.sub_agents = agents
+        self.sub_agents: List = agents
         # 允许在外部传入模型，否则使用全局适配器
         self.model = model or LLMAdapter.get_model()
+        self.config: dict = {}
 
         # 1. 加载配置
         self._load_config()
@@ -33,7 +31,7 @@ class RouterAgent:
         self.dispatcher = LlmAgent(
             name="Dispatcher",
             model=self.model,
-            description="意图识别与分发中心",
+            description=self.config["description"],
             instruction=self.instruction,
             sub_agents=self.sub_agents,
         )
@@ -42,28 +40,28 @@ class RouterAgent:
         """
         加载 TOML 配置（如果存在则从 prompts.toml 读取 instruction）。
         """
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        prompts_path = os.path.join(current_dir, "prompts.toml")
-
         try:
-            with open(prompts_path, "rb") as f:
-                data = tomllib.load(f)
-                base_instruction = data["router"]["instruction"]
+            config = load_agent_config(__file__, "router")
+            base_instruction = config["instruction"]
+            self.config = config
 
-                # 动态生成子 Agent 的描述信息
-                agents_info = ""
-                for agent in self.sub_agents:
-                    # 优先使用 agent.description，如果没有则使用 name
-                    try:
-                        desc = agent.description
-                    except AttributeError:
-                        logger.warning(f"Agent {agent.name} has no description.")
-                        desc = agent.name
-                    agents_info += f"- 如果用户想{desc}，请选择调用 {agent.name}。\n"
+            # 准备渲染数据
+            agents_data = []
+            for agent in self.sub_agents:
+                try:
+                    desc = agent.description
+                except AttributeError:
+                    logger.warning(f"Agent {agent.name} has no description.")
+                    desc = agent.name
 
-                self.instruction = base_instruction.format(
-                    agents_info=agents_info.strip()
-                )
+                agents_data.append({"name": agent.name, "desc": desc})
+
+            # 使用 PromptTemplate 渲染
+            self.instruction = PromptTemplate(template_str=base_instruction).render(
+                agents=agents_data
+            )
+
+
         except Exception as e:
             # 默认指令：明确指出其作为分发者的角色
             logger.warning(f"Failed to load config, using default instruction: {e}")

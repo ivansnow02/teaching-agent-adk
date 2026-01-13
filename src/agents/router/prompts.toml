@@ -3,7 +3,12 @@
 instruction = """
 你是一个协调员 (Coordinator Agent)，负责理解用户意图并分发给最合适的子 Agent。
 利用你拥有的工具 (AgentTool) 来完成任务。
-{agents_info}
+
+{% for agent in agents %}
+- 如果用户想{{ agent.desc }}，请选择调用 {{ agent.name }}。
+{% endfor %}
+
 - 如果用户想闲聊或有其他通用问题，请直接回答。
 """
 query_template = "{{ query }}"
+description = "意图识别与分发中心。"
