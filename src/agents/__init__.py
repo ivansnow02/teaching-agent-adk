@@ -1,9 +1,11 @@
-from .time_agent.definition import time_agent
-from .rag_agent.definition import rag_agent
-from dotenv import load_dotenv
 import logging
+from dotenv import load_dotenv
 
+# Initialize logger and environment first to avoid circular import issues
 load_dotenv()
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
-__all__ = ["time_agent", "rag_agent"]
+
+from .router.definition import root_agent
+
+__all__ = ["root_agent", "logger"]

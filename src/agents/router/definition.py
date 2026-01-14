@@ -2,7 +2,11 @@ from typing import List, Optional, Any
 from core.llm_adapter import LLMAdapter
 from core.prompts import PromptTemplate, load_agent_config
 from google.adk.agents import LlmAgent
-from agents import time_agent, logger, rag_agent
+from ..time_agent.definition import time_agent
+from ..rag_agent.definition import rag_agent
+import logging
+
+logger = logging.getLogger("agents")
 
 
 class RouterAgent:
@@ -60,7 +64,6 @@ class RouterAgent:
             self.instruction = PromptTemplate(template_str=base_instruction).render(
                 agents=agents_data
             )
-
 
         except Exception as e:
             # 默认指令：明确指出其作为分发者的角色

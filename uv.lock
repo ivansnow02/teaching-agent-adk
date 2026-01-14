@@ -2169,19 +2169,6 @@ wheels = [
 ]
 
 [[package]]
-name = "langchain-dashscope"
-version = "0.1.8"
-source = { registry = "https://pypi.tuna.tsinghua.edu.cn/simple" }
-dependencies = [
-    { name = "dashscope" },
-    { name = "tiktoken" },
-]
-sdist = { url = "https://pypi.tuna.tsinghua.edu.cn/packages/1b/b4/3df910534f7cc3741317566f8814e98444a219319e519861bd2c59a9f1af/langchain_dashscope-0.1.8.tar.gz", hash = "sha256:c46893f3aa7ff5995efbf5e228d84d7ce58bd471b0ebffa27232eb8ae46c7336", size = 7580 }
-wheels = [
-    { url = "https://pypi.tuna.tsinghua.edu.cn/packages/05/72/31be31ec8c20308a92b0048dccdb930bfa3f4bf8dd85cae91369923e1f5d/langchain_dashscope-0.1.8-py3-none-any.whl", hash = "sha256:855734232b51613a2b86bed6c20744e468aaf99efc471e1ae9d58d06e57334aa", size = 9029 },
-]
-
-[[package]]
 name = "langchain-openai"
 version = "1.1.7"
 source = { registry = "https://pypi.tuna.tsinghua.edu.cn/simple" }
@@ -5279,7 +5266,6 @@ dependencies = [
     { name = "jinja2" },
     { name = "langchain" },
     { name = "langchain-community" },
-    { name = "langchain-dashscope" },
     { name = "langchain-openai" },
     { name = "langchain-text-splitters" },
     { name = "lazy-loader" },
@@ -5302,7 +5288,6 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "langchain", specifier = ">=1.2.3" },
     { name = "langchain-community", specifier = ">=0.4.1" },
-    { name = "langchain-dashscope", specifier = ">=0.1.8" },
     { name = "langchain-openai", specifier = ">=1.1.7" },
     { name = "langchain-text-splitters", specifier = ">=1.1.0" },
     { name = "lazy-loader", specifier = ">=0.4" },
