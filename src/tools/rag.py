@@ -1,4 +1,5 @@
 from typing import Annotated, List
+from pydantic import Field
 from langchain_core.documents import Document
 
 from rag_engine import RAGEngine
@@ -10,7 +11,7 @@ rag_engine.setup()
 rag_engine.build_knowledge_base()
 
 
-async def search_knowledge_base(query: Annotated[str, "用于搜索知识库的查询语句"]) -> str:
+async def search_knowledge_base(query: str = Field(..., description="用于搜索知识库的查询语句")) -> str:
     """
     搜索知识库以查找与查询相关的信息。
     返回最相关的文档片段。

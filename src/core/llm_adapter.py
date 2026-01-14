@@ -4,7 +4,7 @@ import os
 
 # 预设一些常用的模型名称
 MODEL_QWEN_PLUS = "openai/qwen-plus"
-
+MODEL_QWEN_FLASH = "openai/qwen-flash"
 
 class LLMAdapter:
     """
@@ -28,7 +28,7 @@ class LLMAdapter:
         target_model = model_name or os.getenv("MODEL_NAME", MODEL_QWEN_PLUS)
 
         return LiteLlm(
-            model=target_model, 
+            model=target_model,
             **kwargs)
 
 

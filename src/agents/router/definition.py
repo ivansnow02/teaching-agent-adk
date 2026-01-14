@@ -3,7 +3,7 @@ from core.llm_adapter import LLMAdapter
 from core.prompts import PromptTemplate, load_agent_config
 from google.adk.agents import LlmAgent
 from ..time_agent.definition import time_agent
-from ..rag_agent.definition import rag_agent
+from ..qa_agent.definition import qa_agent
 import logging
 
 logger = logging.getLogger("agents")
@@ -88,7 +88,7 @@ class RouterAgent:
         return RouterAgent(agents=agents, model=model).dispatcher
 
 
-agents = [time_agent, rag_agent]
+agents = [time_agent, qa_agent]
 
 
 root_agent = RouterAgent.get_agent(agents)
