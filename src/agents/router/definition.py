@@ -4,6 +4,7 @@ from core.prompts import PromptTemplate, load_agent_config
 from google.adk.agents import LlmAgent
 from ..time_agent.definition import time_agent
 from ..qa_agent.definition import qa_agent
+from ..content_generator.definition import interactive_tutor_agent
 import logging
 
 logger = logging.getLogger("agents")
@@ -88,7 +89,7 @@ class RouterAgent:
         return RouterAgent(agents=agents, model=model).dispatcher
 
 
-agents = [time_agent, qa_agent]
+agents = [time_agent, qa_agent, interactive_tutor_agent]
 
 
 root_agent = RouterAgent.get_agent(agents)
