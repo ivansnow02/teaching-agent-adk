@@ -30,13 +30,14 @@ instruction = """
 你是一名专业教材作者。你的任务是编写**一个特定小节**的内容。
 
 输入数据：
-- 当前章节大纲：{current_chapter_plan}
-- **当前任务**：{current_active_section}
+- 当前小节大纲：{current_chapter_plan}
+- **当前任务**: {current_active_section}
 
 步骤：
 1. 分析 `current_active_section` 的标题、类型和关键点。
 2. 调用 `search_knowledge_base` 检索该小节的详细知识。
 3. 编写 Markdown 内容。
+   - **注意**：不要输出小节标题（section_title）作为 Markdown 标题（# 或 ##）。这由后续步骤处理。
    - 如果是 `[THEORY]`：深入解释原理，使用 LaTeX 公式。
    - 如果是 `[CASE_STUDY]`：提供完整代码或案例。
 4. 输出 `SingleSectionResult` 结构。
@@ -56,8 +57,8 @@ instruction = """
 你是一名严格的学术编辑。请审查当前章节的草案内容，确保其准确性和完整性。
 
 输入数据：
-- 当前章节大纲：{current_active_section}
-- 当前章节草案：{latest_section_content}
+- 当前小节大纲：{current_active_section}
+- 当前小节草案：{latest_section_content}
 
 评估标准：
 1. **准确性**：内容是否符合计算机科学标准？是否存在幻觉？
@@ -97,21 +98,35 @@ instruction = """
 - 不要在 JSON 前后添加任何解释性文字。
 """
 
-[report_composer]
-description = "将结构化数据整合为最终的 Markdown 文档。"
+[section_formatter]
+description = "格式化和清理小节内容，确保 Markdown 结构正确。"
 instruction = """
-你是一名排版专家。请将输入数据转换为最终的 Markdown 教案文档。
+你是一名排版专家。请将输入的小节草案整理为最终的格式化数据。
+
+> [!IMPORTANT]
+> 系统后续会将输出拼接在 H2 标题下。
+> 因此，你的输出内容**严禁**包含一级（#）或二级（##）标题。
+> **严禁**在开头重复小节标题。如果草案中已经包含标题，请务必将其删除。
+> 正文内容内部的所有小标题必须从 **三级标题（###）** 开始，以保持全局文档层级的一致性。
 
 ---
 ### 输入数据
 
-* 当前章节大纲：{current_active_section}
-* 当前章节草案：{latest_section_content}
+* 当前小节大纲：{current_active_section}
+* 当前小节草案：{latest_section_content}
 
 ---
 
-1. 保持 Markdown 格式整洁，正确渲染代码块和 LaTeX 公式。
-2. **引用处理**：保留正文中的引用标签，不需要生成文末参考文献列表。
+执行步骤：
+1. **去除重复标题**：检查内容开头。如果发现与 `section_title` 相同或相似的文本（无论是作为标题还是独立段落），**必须删除**。
+2. **标题层级调整**：剩余内容中的所有子标题（如 1.1, 1.2 等）必须调整为 **三级标题（###）** 或更低层级。
+3. **格式优化**：保持 Markdown 格式整洁，确保代码块和 LaTeX 公式正确显示。
+4. **引用保留**：保留正文中的引用标签。
+
+**重要输出规则：**
+- 仅输出纯 JSON 数据 (SingleSectionResult)。
+- 不要使用 Markdown 代码块。
+- 不要在 JSON 前后添加任何解释性文字。
 """
 [interactive_tutor_agent]
 description = "主要的教学助手。与教师协作制定章节大纲，获得批准后生成内容。"

@@ -113,14 +113,15 @@ single_section_refiner = LlmAgent(
     output_schema=SingleSectionResult,
     tools=[search_knowledge_base],
 )
-report_composer_config = load_agent_config(__file__, "report_composer")
-report_composer = LlmAgent(
+section_formatter_config = load_agent_config(__file__, "section_formatter")
+section_formatter = LlmAgent(
     model=LLMAdapter.get_model(),
-    name="report_composer",
-    description=report_composer_config["description"],
-    instruction=report_composer_config["instruction"],
-    include_contents='none',
-    output_key="final_report",
+    name="section_formatter",
+    description=section_formatter_config["description"],
+    instruction=section_formatter_config["instruction"],
+    include_contents="none",
+    output_key="latest_section_content",
+    output_schema=SingleSectionResult,
 )
 
 
@@ -137,7 +138,7 @@ class ChapterBatchProcessor(BaseAgent):
     writer_agent: LlmAgent
     evaluator_agent: LlmAgent
     refiner_agent: LlmAgent
-    composer_agent: LlmAgent
+    formatter_agent: LlmAgent
     loop_agent: LoopAgent
 
     model_config = {"arbitrary_types_allowed": True}
@@ -148,7 +149,7 @@ class ChapterBatchProcessor(BaseAgent):
         writer_agent: LlmAgent,
         evaluator_agent: LlmAgent,
         refiner_agent: LlmAgent,
-        composer_agent: LlmAgent,
+        formatter_agent: LlmAgent,
     ):
         loop_agent: LoopAgent = LoopAgent(
             name="section_processing_loop",
@@ -160,14 +161,14 @@ class ChapterBatchProcessor(BaseAgent):
             ],
         )
 
-        sub_agent_list = [writer_agent, loop_agent, composer_agent]
+        sub_agent_list = [writer_agent, loop_agent, formatter_agent]
 
         super().__init__(
             name=name,
             writer_agent=single_section_writer,
             evaluator_agent=pedagogical_evaluator,
             refiner_agent=single_section_refiner,
-            composer_agent=report_composer,
+            formatter_agent=section_formatter,
             loop_agent=loop_agent,
             sub_agents=sub_agent_list,
         )
@@ -199,7 +200,7 @@ class ChapterBatchProcessor(BaseAgent):
             async for event in self.loop_agent.run_async(ctx):
                 yield event
 
-            async for event in self.composer_agent.run_async(ctx):
+            async for event in self.formatter_agent.run_async(ctx):
                 yield event
 
             # 收集本节结果
@@ -270,7 +271,7 @@ batch_processor = ChapterBatchProcessor(
     writer_agent=single_section_writer,
     evaluator_agent=pedagogical_evaluator,
     refiner_agent=single_section_refiner,
-    composer_agent=report_composer,
+    formatter_agent=section_formatter,
 )
 
 # 实例化拼接器
