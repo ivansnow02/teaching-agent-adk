@@ -1,8 +1,7 @@
 import os
-from pathlib import Path
 from typing import List
 from langchain_community.embeddings import DashScopeEmbeddings
-from langchain_community.vectorstores import FAISS
+from langchain_milvus import Milvus
 from langchain_core.documents import Document
 from . import logger
 
@@ -19,8 +18,13 @@ class IndexConstructor:
             model=self.model_name,
         )
 
-    def build_index(self, chunks: List[Document]) -> FAISS:
-        """基于文档 chunks 构建向量索引"""
+    def build_index(
+        self,
+        chunks: List[Document],
+        user_id: str = "system",
+        drop_old: bool = False,
+    ) -> Milvus:
+        """基于文档 chunks 构建向量索引，支持多用户隔离 (Partition Key)"""
         if not chunks:
             logger.error("Chunks list is empty. Cannot build index.")
             raise ValueError("Chunks list is empty. Cannot build index.")
@@ -44,41 +48,86 @@ class IndexConstructor:
                 f"Filtered {len(chunks) - len(valid_chunks)} invalid chunks. Proceeding with {len(valid_chunks)} chunks."
             )
 
-        texts = [chunk.page_content for chunk in valid_chunks]
-        metadatas = [chunk.metadata for chunk in valid_chunks]
-        self.vector_store: FAISS = FAISS.from_texts(
-            texts, self.embedding, metadatas=metadatas
+        texts = []
+        metadatas = []
+
+        # Mandatory fields that might have been inferred from early PDF uploads
+        mandatory_fields = {
+            "moddate": "",
+            "creationdate": "",
+            "creator": "",
+            "producer": "",
+            "trapped": "",
+            "total_pages": 0,
+            "page": 0,
+            "page_label": "",
+            "title": "",
+            "author": "",
+        }
+
+        for chunk in valid_chunks:
+            texts.append(chunk.page_content)
+            # Ensure user_id is in metadata for partitioning
+            meta = chunk.metadata.copy()
+            meta["user_id"] = user_id
+
+            # Fill in mandatory fields with defaults if missing to satisfy Milvus schema
+            for field, default in mandatory_fields.items():
+                if field not in meta:
+                    meta[field] = default
+
+            metadatas.append(meta)
+
+        milvus_host = os.getenv("MILVUS_HOST", "localhost")
+        milvus_port = os.getenv("MILVUS_PORT", "19530")
+        connection_args = {"host": milvus_host, "port": milvus_port}
+
+        self.vector_store = Milvus.from_texts(
+            texts,
+            self.embedding,
+            metadatas=metadatas,
+            connection_args=connection_args,
+            collection_name="teaching_agent_docs",
+            drop_old=drop_old,
+            partition_key_field="user_id",  # Enable Milvus Partition Key
+            enable_dynamic_field=True,  # Allow for flexible metadata
         )
 
         return self.vector_store
 
     def save_index(self):
-        """保存向量索引到指定路径"""
+        """Milvus 索引是在构建时自动持久化的，此处仅记录日志"""
         if not hasattr(self, "vector_store"):
-            logger.error("Vector store is not initialized. Cannot save index.")
-            raise ValueError("Vector store is not initialized. Cannot save index.")
-        self.vector_store.save_local(self.index_path)
+            logger.error("Vector store is not initialized.")
+            raise ValueError("Vector store is not initialized.")
+        logger.info("Milvus collection is persistent on the server.")
 
-    def load_index(self) -> FAISS | None:
-        """从指定路径加载向量索引"""
+    def load_index(self) -> Milvus | None:
+        """连接到指定的 Milvus 集合"""
         if not self.embedding:
             logger.error("Embedding model is not initialized. Cannot load index.")
             raise ValueError("Embedding model is not initialized. Cannot load index.")
 
-        if not Path(self.index_path).exists():
-            logger.info("Index path does not exist. Will return None to trigger build.")
-            return None
+        milvus_host = os.getenv("MILVUS_HOST", "localhost")
+        milvus_port = os.getenv("MILVUS_PORT", "19530")
+        connection_args = {"host": milvus_host, "port": milvus_port}
 
-        # Check if essential files exist
-        if not (Path(self.index_path) / "index.faiss").exists():
-            logger.info("Index file missing. Will return None to trigger build.")
-            return None
+        from pymilvus import utility, connections
 
         try:
-            self.vector_store = FAISS.load_local(
-                self.index_path, self.embedding, allow_dangerous_deserialization=True
+            connections.connect(
+                alias="default", host=milvus_host, port=int(milvus_port)
+            )
+            if not utility.has_collection("teaching_agent_docs"):
+                logger.info("Collection 'teaching_agent_docs' does not exist.")
+                return None
+
+            self.vector_store = Milvus(
+                embedding_function=self.embedding,
+                connection_args=connection_args,
+                collection_name="teaching_agent_docs",
             )
             return self.vector_store
-        except RuntimeError as e:
-            logger.error(f"Failed to load index: {e}")
+        except Exception as e:
+            logger.error(f"Failed to connect to Milvus: {e}")
             return None

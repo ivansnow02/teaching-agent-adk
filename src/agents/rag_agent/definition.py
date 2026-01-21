@@ -2,7 +2,6 @@ from typing import AsyncGenerator
 from core.llm_adapter import MODEL_QWEN_FLASH, LLMAdapter
 from core.prompts import load_agent_config
 from google.adk.agents import (
-    Agent,
     BaseAgent,
     InvocationContext,
     LlmAgent,
@@ -11,7 +10,7 @@ from google.adk.agents import (
 )
 from google.genai.types import Content, Part
 from google.adk.events import Event, EventActions
-from tools.rag import search_knowledge_base
+from tools.rag import search_knowledge_base, add_document_to_knowledge_base
 from .schema import EvaluationResult, RewriterOutput
 
 
@@ -22,7 +21,7 @@ researcher = LlmAgent(
     description=researcher_config["description"],
     instruction=researcher_config["instruction"],
     output_key="research_results",
-    tools=[search_knowledge_base],
+    tools=[search_knowledge_base, add_document_to_knowledge_base],
 )
 
 
@@ -64,6 +63,7 @@ class EscalationChecker(BaseAgent):
             # 否则什么都不做，让 Loop 继续执行下一个 Agent (即 Rewriter)
             yield Event(author=self.name)
 
+
 reresearcher_config = load_agent_config(__file__, "reresearcher")
 reresearcher = LlmAgent(
     name="reresearcher",
@@ -74,6 +74,7 @@ reresearcher = LlmAgent(
     tools=[search_knowledge_base],
 )
 
+
 class ResultPublisher(BaseAgent):
     def __init__(self, name="publisher"):
         super().__init__(name=name)
@@ -83,6 +84,8 @@ class ResultPublisher(BaseAgent):
         final_answer = ctx.session.state.get("research_results", "未找到结果")
 
         yield Event(author=self.name, content=Content(parts=[Part(text=final_answer)]))
+
+
 config = load_agent_config(__file__, "rag_agent")
 
 rag_agent = SequentialAgent(

@@ -19,31 +19,35 @@ class DataPreparation:
         ] = {}  # parent_id -> list of child_ids
 
     def load_data(self):
-        """加载数据文件到 Document 列表中"""
-        documents = []
+        """加载数据目录下的所有 PDF 文件"""
         data_path_obj = Path(self.data_path)
         for file_path in data_path_obj.rglob("*.pdf"):
-            try:
-                loader = PyPDFLoader(str(file_path))
-                pages = loader.load()
+            self.load_file(str(file_path))
 
-                for page in pages:
-                    # Assign a unique parent_id for each page
-                    page_parent_id = str(uuid.uuid4())
-                    page.metadata["source"] = str(file_path)
-                    page.metadata["parent_id"] = page_parent_id
-                    page.metadata["doc_type"] = "parent_page"
-                    # PyPDFLoader usually adds 'page' to metadata, ensure it's there
-                    if "page" not in page.metadata:
-                        page.metadata["page"] = "unknown"
-                    documents.append(page)
-            except Exception as e:
-                logger.error(f"Failed to load {file_path}: {e}")
-                continue
+    def load_file(self, file_path: str) -> list[Document]:
+        """加载单个文件到 Document 列表中"""
+        new_docs = []
+        try:
+            loader = PyPDFLoader(file_path)
+            pages = loader.load()
 
-        for doc in documents:
-            self._enhance_metadata(doc)
-        self.documents = documents
+            for i, page in enumerate(pages):
+                # Use deterministic parent_id based on source and page number
+                # This ensures IDs remain stable across server restarts
+                source_id = hashlib.md5(file_path.encode()).hexdigest()[:16]
+                page_parent_id = f"parent_{source_id}_{i}"
+
+                page.metadata["source"] = file_path
+                page.metadata["parent_id"] = page_parent_id
+                page.metadata["doc_type"] = "parent_page"
+                page.metadata["page"] = i
+                new_docs.append(page)
+                self._enhance_metadata(page)
+        except Exception as e:
+            logger.error(f"Failed to load {file_path}: {e}")
+
+        self.documents.extend(new_docs)
+        return new_docs
 
     def _enhance_metadata(self, document: Document):
         """为 Document 增加额外的元数据"""
@@ -129,13 +133,22 @@ class DataPreparation:
                 ):
                     parent_max_rrf[parent_id] = chunk_score
 
-        sorted_parent_ids = [pid for pid, _ in parent_hit_count.most_common()]
+        # Sort predominantly by max RRF score, then by hit count as secondary
+        sorted_parent_ids = sorted(
+            parent_max_rrf.keys(),
+            key=lambda pid: (parent_max_rrf[pid], parent_hit_count[pid]),
+            reverse=True,
+        )
 
         final_docs = []
         for pid in sorted_parent_ids:
             parent_doc = all_parents_docs_map.get(pid)
             if parent_doc:
                 parent_doc.metadata["retrieval_score"] = parent_hit_count[pid]
-                parent_doc.metadata["rrf_score"] = parent_max_rrf.get(pid, 0.0)
+                parent_doc.metadata["rrf_score"] = parent_max_rrf[pid]
                 final_docs.append(parent_doc)
+            else:
+                logger.warning(
+                    f"Parent doc {pid} not found in map. This may happen if indices are stale."
+                )
         return final_docs
