@@ -1,9 +1,10 @@
 import os
 
-# Fix for OMP: Error #15: Initializing libomp.dylib, but found libomp.dylib already initialized.
+# 修复 OMP 错误: Initializing libomp.dylib, but found libomp.dylib already initialized.
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
-from typing import Optional
-from langchain_core.vectorstores import VectorStore
+
+from typing import Optional, List
+from pymilvus import Collection
 from langchain_core.documents.base import Document
 from rag_engine.data_preparation import DataPreparation
 from rag_engine.index_construction import IndexConstructor
@@ -12,148 +13,97 @@ from . import logger
 
 
 class RAGEngine:
-    def __init__(self) -> None:
-        self.data_path: str
-        env_path = os.getenv("RAG_DATA_PATH")
-        if not env_path:
-            logger.warning("RAG_DATA_PATH is not set. Using default './data'.")
-            self.data_path = "./data"
-        else:
-            self.data_path = env_path
+    """RAG 引擎主类，负责协调数据准备、索引构建和检索优化"""
 
+    def __init__(self) -> None:
+        self.data_path: str = "./data"  # 仅作为占位
         self.data_preparation: DataPreparation | None = None
         self.index_constructor: IndexConstructor | None = None
-        self.retrieval_optimization: RetrievalOptimization | None = None
+        self.retriever: RetrievalOptimization | None = None
 
     def setup(self) -> None:
         """初始化 RAG 引擎的各个组件"""
-        logger.info("Setting up RAG Engine components...")
+        logger.info("正在初始化 RAG 引擎组件...")
 
         self.data_preparation = DataPreparation(self.data_path)
-        logger.info("DataPreparation initialized with data path: %s", self.data_path)
-
-        self.index_constructor = IndexConstructor(
-            model_name=os.getenv("EMBEDDING_MODEL_NAME", "text-embedding-v4"),
-            index_path=os.getenv("RAG_INDEX_PATH", "data/rag_index"),
-        )
-        logger.info(
-            "IndexConstructor initialized with model: %s, index path: %s",
-            self.index_constructor.model_name,
-            self.index_constructor.index_path,
-        )
+        self.index_constructor = IndexConstructor()
+        logger.info("RAG 引擎组件已初始化。")
 
     def build_knowledge_base(self) -> None:
-        """构建知识库索引"""
-        logger.info("Building knowledge base...")
+        """从 Milvus 加载现有索引"""
+        logger.info("正在连接知识库...")
         if not self.data_preparation or not self.index_constructor:
-            logger.error("RAG Engine components are not properly initialized.")
-            raise ValueError("RAG Engine components are not properly initialized.")
-        vector_store: Optional[VectorStore] = self.index_constructor.load_index()
+            logger.error("RAG 引擎组件未正确初始化。")
+            raise ValueError("RAG 引擎组件未正确初始化。")
 
-        if not vector_store:
-            self.data_preparation.load_data()
-            chunks: list[Document] = self.data_preparation.chunk_documents()
-            # Ensure user_id is set on chunks for BM25 filtering
-            for chunk in chunks:
-                chunk.metadata["user_id"] = "system"
-            # Initial build: drop_old=True to set up Partition Key schema if needed
-            vector_store = self.index_constructor.build_index(
-                chunks, user_id="system", drop_old=True
-            )
-            self.index_constructor.save_index()
-            logger.info("Knowledge base index built and saved.")
+        # 尝试加载现有索引 (Milvus 是持久化的，不需要本地文件)
+        collection: Optional[Collection] = self.index_constructor.load_index()
+
+        if collection:
+            logger.info("成功从 Milvus 加载现有索引。")
+            # 初始化检索器
+            self.retriever = RetrievalOptimization(collection, self.data_preparation)
+            logger.info("检索优化器 (RetrievalOptimization) 已初始化。")
         else:
-            logger.info("Knowledge base index loaded from disk.")
-            self.data_preparation.load_data()
-            chunks: list[Document] = self.data_preparation.chunk_documents()
-            # Ensure user_id is set on chunks for BM25 filtering
-            for chunk in chunks:
-                chunk.metadata["user_id"] = "system"
-
-        self.retriever = RetrievalOptimization(
-            vector_store, chunks, self.data_preparation
-        )
-        logger.info("RetrievalOptimization initialized.")
+            logger.info("Milvus 中尚无现有集合。等待文档上传...")
 
     def ingest_document(
         self, file_path: str, user_id: str, source_name: Optional[str] = None
     ):
-        """处理并索引单个文件，支持多用户隔离"""
+        """处理并索引单个文件，支持多用户隔离。不执行本地永久存储。"""
         if not self.data_preparation or not self.index_constructor:
-            logger.error("RAG Engine components are not properly initialized.")
-            raise ValueError("RAG Engine components are not properly initialized.")
+            logger.error("RAG 引擎组件未正确初始化。")
+            raise ValueError("RAG 引擎组件未正确初始化。")
 
-        logger.info(
-            f"Ingesting document for user {user_id}: {file_path} (source: {source_name})"
+        logger.info(f"正在为用户 {user_id} 索引文档: {source_name or file_path}")
+
+        # 1. 加载特定文件 (传入 source_name 用于生成稳定哈希)
+        new_docs = self.data_preparation.load_file(
+            file_path, source_identifier=source_name
         )
 
-        # 1. Load the specific file
-        new_docs = self.data_preparation.load_file(file_path)
+        # 2. 切分这些特定文档
+        chunks = self.data_preparation.chunk_documents(documents=new_docs)
 
-        # 2. Chunk these specific documents
-        old_docs = self.data_preparation.documents
-        self.data_preparation.documents = new_docs
-        chunks = self.data_preparation.chunk_documents()
-        self.data_preparation.documents = old_docs  # Restore
-
-        # Override source name if provided
+        # 覆盖元数据
         if source_name:
-            for doc in new_docs:
-                doc.metadata["source"] = source_name
             for chunk in chunks:
                 chunk.metadata["source"] = source_name
 
-        # Ensure user_id is set in metadata for all chunks (critical for BM25 filtering)
+        # 确保 user_id 正确设置
         for chunk in chunks:
             chunk.metadata["user_id"] = user_id
 
-        # 3. Index the chunks into Milvus with user_id partitioning
-        # drop_old=False to append data
-        vector_store = self.index_constructor.build_index(
+        # 3. 插入到 Milvus
+        collection = self.index_constructor.build_index(
             chunks, user_id=user_id, drop_old=False
         )
 
-        # 4. Update the retriever if it exists to include the new chunks
-        if hasattr(self, "retriever") and self.retriever:
-            self.retriever.chunks.extend(chunks)
-            # Update parent map with new parent documents
-            self.retriever.parent_map = (
-                self.data_preparation.build_all_parents_docs_map()
-            )
-            # Re-setup retriever to update BM25 index with new chunks
-            self.retriever.setup_retriever()
+        # 4. 更新检索器状态
+        if not self.retriever or self.retriever.collection is None:
+            self.retriever = RetrievalOptimization(collection, self.data_preparation)
 
-        logger.info(f"Successfully ingested and indexed {len(chunks)} chunks.")
-        return vector_store
+        # 更新 parent_map 以便即时查询
+        self.retriever.parent_map = self.data_preparation.build_all_parents_docs_map()
 
-    def list_documents(self, user_id: str) -> list[dict]:
-        """List documents for a specific user from Milvus."""
+        logger.info(f"成功索引了 {len(chunks)} 个块。")
+        return collection
+
+    def list_documents(self, user_id: str) -> List[dict]:
+        """列出指定用户的所有文档 (从 Milvus 元数据查询)"""
         if not self.index_constructor:
             return []
 
-        # Load index to ensure connection
-        vector_store = self.index_constructor.load_index()
-        if not vector_store:
+        collection = self.index_constructor.load_index()
+        if not collection:
             return []
 
-        # We need to query Milvus directly for metadata
-        # Assuming we can access the underlying collection
-        # Python SDK standard query
         try:
-            # Reconstruct collection name based on index_constructor logic or default
-            collection_name = "teaching_agent_docs"
-            from pymilvus import Collection
-
-            collection = Collection(collection_name)
-
-            # Simple query to list distinct sources
             expr = f"user_id == '{user_id}'"
-            # Increased limit to ensure we see all document chunks (limit 100 was too small)
             results = collection.query(
                 expr, output_fields=["source", "page", "total_pages"], limit=10000
             )
 
-            # Aggregate by source
             docs_map = {}
             for res in results:
                 source = res.get("source")
@@ -168,78 +118,47 @@ class RAGEngine:
 
             return list(docs_map.values())
         except Exception as e:
-            logger.error(f"Error listing documents: {e}")
+            logger.error(f"列出文档时出错: {e}")
             return []
 
     def delete_document(self, doc_source: str, user_id: str) -> bool:
-        """Delete a document by its source path for a specific user."""
+        """从 Milvus 中删除指定用户的文档"""
         if not self.index_constructor:
             return False
 
         try:
-            collection_name = "teaching_agent_docs"
             from pymilvus import Collection
 
-            collection = Collection(collection_name)
-
-            # Use 'source' metadata to identify the document chunks
-            # Escaping might be needed for the source path
+            collection = Collection("teaching_agent_docs")
             expr = f"user_id == '{user_id}' && source == '{doc_source}'"
             collection.delete(expr)
-            logger.info(f"Deleted document {doc_source} for user {user_id}")
-
-            # Also remove from memory chunks if using BM25
-            if self.retriever:
-                self.retriever.chunks = [
-                    c
-                    for c in self.retriever.chunks
-                    if not (
-                        c.metadata.get("source") == doc_source
-                        and c.metadata.get("user_id") == user_id
-                    )
-                ]
-                self.retriever.setup_retriever()
-
+            logger.info(f"已为用户 {user_id} 删除文档 {doc_source}")
             return True
         except Exception as e:
-            logger.error(f"Error deleting document: {e}")
+            logger.error(f"删除文档时出错: {e}")
             return False
 
     def reset_knowledge_base(self):
-        """完全重置知识库，删除所有索引数据 (Milvus) 和本地内存数据。"""
-        logger.warning("Resetting knowledge base...")
+        """完全重置知识库 (删除 Milvus 集合并清除内存)"""
+        logger.warning("正在重置知识库...")
 
-        # 1. Clear Milvus collection
         if self.index_constructor:
             try:
-                from pymilvus import utility, connections
+                from pymilvus import utility
 
-                milvus_host = os.getenv("MILVUS_HOST", "localhost")
-                milvus_port = os.getenv("MILVUS_PORT", "19530")
-                connections.connect(
-                    alias="default", host=milvus_host, port=int(milvus_port)
-                )
-
+                self.index_constructor._connect_milvus()
                 if utility.has_collection("teaching_agent_docs"):
                     utility.drop_collection("teaching_agent_docs")
-                    logger.info("Milvus collection 'teaching_agent_docs' dropped.")
+                    logger.info("Milvus 集合已删除。")
             except Exception as e:
-                logger.error(f"Error dropping Milvus collection: {e}")
+                logger.error(f"删除 Milvus 集合时出错: {e}")
 
-        # 2. Clear local data preparation state
         if self.data_preparation:
             self.data_preparation.documents = []
-            self.segments = []
+            self.data_preparation.chunks = []
+            self.data_preparation.parent_child_map = {}
 
-        # 3. Re-initialize
         self.retriever = None
         self.setup()
-        try:
-            self.build_knowledge_base()
-        except Exception as e:
-            logger.error(f"Error during re-initialization after reset: {e}")
-            logger.info(
-                "Knowledge base collection was dropped, but initial load failed."
-            )
-        logger.info("Knowledge base reset and re-initialized (empty).")
+        logger.info("知识库已重置且内存已清空。")
         return True

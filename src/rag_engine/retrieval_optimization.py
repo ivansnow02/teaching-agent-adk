@@ -1,27 +1,20 @@
+import os
 from typing import Dict, Any, List
-from collections import defaultdict
-from langchain_community.retrievers import BM25Retriever
-from langchain_core.vectorstores import VectorStore
+from pymilvus import Collection, AnnSearchRequest, RRFRanker
+from milvus_model.hybrid import BGEM3EmbeddingFunction
 from langchain_core.documents import Document
 from . import logger
-import jieba
-
-# Avoid circular import by using TYPE_CHECKING or simply implicit typing if strictly needed,
-# but here we can just import the class for type hinting if Python < 3.11 handling is okay,
-# or use Any to be safe against circular deps if DataPreparation imports this file.
-# Given the previous context `rag_engine/data_preparation.py` does not seem to import this file, so we are likely safe.
-# However, `main.py` imports both. Let's assume standard behavior.
 
 
 class RetrievalOptimization:
+    """负责执行检索优化，包括混合检索（Hybrid Search）和重排序"""
+
     def __init__(
         self,
-        vector_store: VectorStore,
-        chunks: List[Document],
+        vector_store: Collection,
         data_preparation: Any = None,
     ):
-        self.vector_store = vector_store
-        self.chunks = chunks
+        self.collection = vector_store
         self.data_preparation = data_preparation
         self.parent_map: Dict[str, Document] = {}
 
@@ -30,109 +23,102 @@ class RetrievalOptimization:
 
         self.setup_retriever()
 
-    def _multilingual_tokenizer(self, text: str):
-        # 归一化：转小写，去除多余空格
-        text = text.lower()
-        # 使用 jieba 分词（支持中英文混合）
-        return list(jieba.cut(text))
+    def setup_retriever(self, cache_dir: str | None = None):
+        """初始化用于查询编码的 Embedding 模型"""
+        logger.info("Initializing BGE-M3 model for query encoding...")
+        # 如果未提供 cache_dir，尝试从环境变量获取
+        if not cache_dir:
+            hf_home = os.getenv("HF_HOME", "data/models/huggingface")
+            cache_dir = os.path.abspath(hf_home)
 
-    def setup_retriever(self):
-        """设置向量检索器和bm25检索器"""
-        self.vector_retriever = self.vector_store.as_retriever(
-            search_type="similarity", search_kwargs={"k": 5}
-        )
-
-        # Use custom tokenizer for BM25 to support Chinese
-        self.bm25_retriever = BM25Retriever.from_documents(
-            self.chunks, k=5, preprocess_func=self._multilingual_tokenizer
+        logger.info(f"RetrievalOptimization using cache_dir: {cache_dir}")
+        self.ef = BGEM3EmbeddingFunction(
+            use_fp16=False, device="cpu", cache_dir=cache_dir
         )
 
     def hybrid_search(
         self, query: str, top_k: int = 3, user_id: str | None = None
     ) -> List[Document]:
-        """混合检索 - 结合向量检索和BM25检索，使用RRF重排。
+        """执行 Milvus 服务端混合检索 (Dense + Sparse)"""
 
-        如果提供了 user_id，则应用过滤以实现数据隔离。
-        """
-        # 分别获取向量检索和BM25检索结果
-        search_kwargs = {}
-        if user_id:
-            search_kwargs["expr"] = f"user_id == '{user_id}'"
+        # 1. 编码查询
+        embeddings = self.ef.encode_queries([query])
+        dense_vec = embeddings["dense"][0]
 
-        # Use vector_store directly to ensure kwargs are passed correctly to Milvus
-        logger.info(f"Querying Milvus with: query='{query}', kwargs={search_kwargs}")
-        vector_docs: List[Document] = self.vector_store.similarity_search(
-            query, k=5, **search_kwargs
+        # 转换稀疏向量 (scipy csr/coo) 为 Milvus 字典格式
+        row = embeddings["sparse"][0]
+        if hasattr(row, "tocsr"):
+            row = row.tocsr()
+        sparse_dict = {int(k): float(v) for k, v in zip(row.indices, row.data)}
+
+        # 2. 构建搜索请求
+        # 过滤表达式
+        expr = f"user_id == '{user_id}'" if user_id else ""
+        if user_id == "system":
+            # 允许 system 用户查看所有，或者明确指定 system 数据?
+            # 这里假设 system 也是普通用户 ID
+            pass
+
+        # 稠密向量请求 (Dense)
+        dense_req = AnnSearchRequest(
+            data=[dense_vec],
+            anns_field="dense_vector",
+            param={"metric_type": "COSINE", "params": {"nprobe": 10}},
+            limit=top_k * 2,  # 获取更多候选用于重排序
+            expr=expr,
         )
-        logger.info(f"Milvus returned {len(vector_docs)} documents.")
-        for idx, doc in enumerate(vector_docs):
-            logger.info(f"Vector Result {idx}: {doc.metadata}")
 
-        bm25_docs: List[Document] = self.bm25_retriever.invoke(query)
-        logger.info(f"BM25 returned {len(bm25_docs)} documents before filtering.")
-
-        # 对 BM25 结果进行后过滤以确保隔离
-        if user_id:
-            bm25_docs = [
-                doc for doc in bm25_docs if doc.metadata.get("user_id") == user_id
-            ]
-        logger.info(
-            f"BM25 returned {len(bm25_docs)} documents after filtering for user_id='{user_id}'."
+        # 稀疏向量请求 (Sparse)
+        sparse_req = AnnSearchRequest(
+            data=[sparse_dict],
+            anns_field="sparse_vector",
+            param={"metric_type": "IP", "params": {"drop_ratio_search": 0.2}},
+            limit=top_k * 2,
+            expr=expr,
         )
 
-        # 使用RRF重排
-        # We retrieve more chunks initially to ensure we have enough coverage for parent documents
-        reranked_chunks = self._rrf_rerank(vector_docs, bm25_docs, k=60)
+        # 3. 执行混合检索
+        logger.info(f"Executing hybrid search for query: '{query}' with filter: {expr}")
+        try:
+            res = self.collection.hybrid_search(
+                [dense_req, sparse_req],
+                rerank=RRFRanker(),
+                limit=top_k * 2,
+                output_fields=["content", "metadata"],
+            )
+        except Exception as e:
+            logger.error(f"Hybrid search failed: {e}")
+            return []
 
-        # 如果没有 data_preparation 或者 map 为空，回退到返回 chunks
+        # 4. 解析结果
+        if not res or not res[0]:
+            return []
+
+        hits = res[0]
+        result_chunks = []
+
+        for hit in hits:
+            # 兼容不同 SDK 版本的内容获取方式
+            content = hit.entity.get("content")
+            meta = hit.entity.get("metadata")
+
+            # 注入 RRF 分数
+            meta["rrf_score"] = hit.score
+
+            doc = Document(page_content=content, metadata=meta)
+            result_chunks.append(doc)
+
+        logger.info(f"Hybrid search returned {len(result_chunks)} chunks.")
+
+        # 5. 映射回父文档 (如果可用)
+        # 这是一种"小到大"的检索策略：通过 Chunk 命中找到其父文档并返回
         if not self.data_preparation or not self.parent_map:
-            return reranked_chunks[:top_k]
+            return result_chunks[:top_k]
 
-        # 映射回父文档
-        # We take top_k * 3 chunks to try to find the best top_k parent documents
-        candidate_chunks = reranked_chunks[: top_k * 3]
+        # 从候选中聚合父文档
+        candidate_chunks = result_chunks[: top_k * 3]
         parent_docs = self.data_preparation.get_parent_documents_optimized(
             candidate_chunks, self.parent_map
         )
 
         return parent_docs[:top_k]
-
-    def _rrf_rerank(
-        self, vector_docs: List[Document], bm25_docs: List[Document], k: int = 60
-    ) -> List[Document]:
-        """使用 RRF 算法对两个检索结果进行重排，支持 chunk_id 合并。"""
-
-        rrf_scores: Dict[str, float] = defaultdict(float)
-        all_docs_by_id: Dict[str, Document] = {}
-
-        def get_doc_id(doc: Document) -> str:
-            # Prefer chunk_id from metadata, fallback to content hash
-            return doc.metadata.get("chunk_id") or str(hash(doc.page_content))
-
-        for rank, doc in enumerate(vector_docs):
-            doc_id = get_doc_id(doc)
-            rrf_scores[doc_id] += 1.0 / (k + rank + 1)
-            all_docs_by_id[doc_id] = doc
-
-        for rank, doc in enumerate(bm25_docs):
-            doc_id = get_doc_id(doc)
-            rrf_scores[doc_id] += 1.0 / (k + rank + 1)
-            if doc_id not in all_docs_by_id:
-                all_docs_by_id[doc_id] = doc
-
-        # 按分数排序
-        sorted_ids = sorted(
-            all_docs_by_id.keys(),
-            key=lambda did: rrf_scores[did],
-            reverse=True,
-        )
-
-        reranked_docs: List[Document] = []
-        for doc_id in sorted_ids:
-            doc = all_docs_by_id[doc_id]
-            score = rrf_scores[doc_id]
-            doc.metadata["rrf_score"] = score
-            reranked_docs.append(doc)
-            logger.debug("Doc ID: %s, RRF Score: %s", doc_id, score)
-
-        return reranked_docs
