@@ -5,11 +5,17 @@ from langchain_core.documents import Document
 
 from rag_engine import RAGEngine
 
-# 初始化 RAGEngine
-# 注意：这会在导入时执行初始化，可能会比较耗时。
-rag_engine = RAGEngine()
-rag_engine.setup()
-rag_engine.build_knowledge_base()
+# Lazy initialization avoids event loop conflicts during module import
+_rag_engine: RAGEngine | None = None
+
+
+def get_rag_engine() -> RAGEngine:
+    global _rag_engine
+    if _rag_engine is None:
+        _rag_engine = RAGEngine()
+        _rag_engine.setup()
+        # knowledge base will be dynamically built/used as we search/ingest
+    return _rag_engine
 
 
 async def search_knowledge_base(
@@ -25,11 +31,18 @@ async def search_knowledge_base(
     Returns:
         str: 包含相关文档内容的字符串。
     """
-    if not rag_engine.retriever:
+    engine = get_rag_engine()
+    if not getattr(engine, "retriever", None):
         return "错误：知识库未初始化。"
 
-    user_id = "system"
-    results: List[Document] = rag_engine.retriever.hybrid_search(query, user_id=user_id)
+    # 从 session state 中读取 course_id 用于 RAG 隔离
+    course_id = tool_context.state.get("course_id")
+    if not course_id:
+        return "错误：未提供 course_id，无法搜索知识库。"
+
+    results: List[Document] = engine.retriever.hybrid_search(
+        query, course_id=str(course_id)
+    )
 
     if not results:
         return "未找到相关信息。"
@@ -53,11 +66,17 @@ async def add_document_to_knowledge_base(
     tool_context: ToolContext,
 ) -> str:
     """
-    将用户上传的文件处理并添加到该用户的知识库中。
+    将用户上传的文件处理并添加到该课程的知识库中。
     """
-    user_id = "system"
+    engine = get_rag_engine()
+
+    # 从 session state 中读取 course_id 用于 RAG 隔离
+    course_id = tool_context.state.get("course_id")
+    if not course_id:
+        return "错误：未提供 course_id，无法添加到知识库。"
+
     try:
-        rag_engine.ingest_document(file_path, user_id)
-        return f"文件 {file_path} 已成功处理并添加到您的知识库 (User: {user_id})。"
+        engine.ingest_document(file_path, course_id=str(course_id))
+        return f"文件 {file_path} 已成功处理并添加到课程知识库 (Course: {course_id})。"
     except Exception as e:
         return f"处理文件时出错: {str(e)}"

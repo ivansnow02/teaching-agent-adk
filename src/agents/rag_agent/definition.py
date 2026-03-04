@@ -11,6 +11,7 @@ from google.adk.agents import (
 from google.genai.types import Content, Part
 from google.adk.events import Event, EventActions
 from tools.rag import search_knowledge_base, add_document_to_knowledge_base
+from tools.web_search import web_search
 from .schema import EvaluationResult, RewriterOutput
 
 
@@ -21,7 +22,7 @@ researcher = LlmAgent(
     description=researcher_config["description"],
     instruction=researcher_config["instruction"],
     output_key="research_results",
-    tools=[search_knowledge_base, add_document_to_knowledge_base],
+    tools=[search_knowledge_base, add_document_to_knowledge_base, web_search],
 )
 
 
@@ -71,7 +72,7 @@ reresearcher = LlmAgent(
     description=reresearcher_config["description"],
     instruction=reresearcher_config["instruction"],
     output_key="research_results",
-    tools=[search_knowledge_base],
+    tools=[search_knowledge_base, web_search],
 )
 
 

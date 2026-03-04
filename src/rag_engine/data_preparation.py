@@ -2,7 +2,7 @@ from collections import Counter
 from pathlib import Path
 import uuid
 from langchain_core.documents import Document
-from langchain_community.document_loaders import PyPDFLoader
+from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 import hashlib
 import os
@@ -28,7 +28,7 @@ class DataPreparation:
         """加载单个文件到 Document 列表中"""
         new_docs = []
         try:
-            loader = PyPDFLoader(file_path)
+            loader = PyMuPDFLoader(file_path)
             pages = loader.load()
 
             for i, page in enumerate(pages):

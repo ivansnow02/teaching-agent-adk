@@ -21,13 +21,13 @@ class IndexConstructor:
     def build_index(
         self,
         chunks: List[Document],
-        user_id: str = "system",
+        course_id: str = "system",
         drop_old: bool = False,
     ) -> Milvus:
-        """基于文档 chunks 构建向量索引，支持多用户隔离 (Partition Key)"""
+        """基于文档 chunks 构建向量索引，支持课程级隔离 (Partition Key)"""
         if not chunks:
-            logger.error("Chunks list is empty. Cannot build index.")
-            raise ValueError("Chunks list is empty. Cannot build index.")
+            logger.warning("Chunks list is empty. Skipping index construction.")
+            return None
 
         # Filter out chunks with empty or invalid content
         valid_chunks = []
@@ -40,8 +40,10 @@ class IndexConstructor:
                 )
 
         if not valid_chunks:
-            logger.error("No valid chunks after filtering. Cannot build index.")
-            raise ValueError("No valid chunks after filtering. Cannot build index.")
+            logger.warning(
+                "No valid chunks after filtering. Skipping index construction."
+            )
+            return None
 
         if len(valid_chunks) != len(chunks):
             logger.info(
@@ -67,9 +69,9 @@ class IndexConstructor:
 
         for chunk in valid_chunks:
             texts.append(chunk.page_content)
-            # Ensure user_id is in metadata for partitioning
+            # Ensure course_id is in metadata for partitioning
             meta = chunk.metadata.copy()
-            meta["user_id"] = user_id
+            meta["course_id"] = course_id
 
             # Fill in mandatory fields with defaults if missing to satisfy Milvus schema
             for field, default in mandatory_fields.items():
@@ -89,7 +91,7 @@ class IndexConstructor:
             connection_args=connection_args,
             collection_name="teaching_agent_docs",
             drop_old=drop_old,
-            partition_key_field="user_id",  # Enable Milvus Partition Key
+            partition_key_field="course_id",  # Enable Milvus Partition Key by course
             enable_dynamic_field=True,  # Allow for flexible metadata
         )
 

@@ -1,0 +1,9 @@
+[server]
+port = 50052
+
+[redis]
+url = "redis://localhost:6379/0"
+
+[rag]
+# RAGEngine 相关配置
+data_path = "./data"

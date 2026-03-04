@@ -13,7 +13,7 @@ class LLMAdapter:
     """
 
     @staticmethod
-    def get_model(model_name: Optional[str] = MODEL_QWEN_PLUS, **kwargs) -> LiteLlm:
+    def get_model(model_name: Optional[str] = MODEL_QWEN_FLASH, **kwargs) -> LiteLlm:
         """
         创建一个 LiteLlm 实例。
 
@@ -27,6 +27,7 @@ class LLMAdapter:
         # 优先使用传入的模型名称，其次使用环境变量，最后使用默认值
         target_model = model_name or os.getenv("MODEL_NAME", MODEL_QWEN_PLUS)
 
+        kwargs.setdefault('stream', True)
         return LiteLlm(
             model=target_model,
             **kwargs)

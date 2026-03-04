@@ -37,27 +37,31 @@ class RetrievalOptimization:
         return list(jieba.cut(text))
 
     def setup_retriever(self):
-        """设置向量检索器和bm25检索器"""
+        """设置向量检索器和bm25检索器（chunks 为空时跳过 BM25）"""
         self.vector_retriever = self.vector_store.as_retriever(
             search_type="similarity", search_kwargs={"k": 5}
         )
 
-        # Use custom tokenizer for BM25 to support Chinese
-        self.bm25_retriever = BM25Retriever.from_documents(
-            self.chunks, k=5, preprocess_func=self._multilingual_tokenizer
-        )
+        if self.chunks:
+            # Use custom tokenizer for BM25 to support Chinese
+            self.bm25_retriever = BM25Retriever.from_documents(
+                self.chunks, k=5, preprocess_func=self._multilingual_tokenizer
+            )
+        else:
+            self.bm25_retriever = None
+            logger.info("BM25 retriever skipped (no in-memory chunks).")
 
     def hybrid_search(
-        self, query: str, top_k: int = 3, user_id: str | None = None
+        self, query: str, top_k: int = 3, course_id: str | None = None
     ) -> List[Document]:
         """混合检索 - 结合向量检索和BM25检索，使用RRF重排。
 
-        如果提供了 user_id，则应用过滤以实现数据隔离。
+        如果提供了 course_id，则应用过滤以实现课程级数据隔离。
         """
         # 分别获取向量检索和BM25检索结果
         search_kwargs = {}
-        if user_id:
-            search_kwargs["expr"] = f"user_id == '{user_id}'"
+        if course_id:
+            search_kwargs["expr"] = f"course_id == '{course_id}'"
 
         # Use vector_store directly to ensure kwargs are passed correctly to Milvus
         logger.info(f"Querying Milvus with: query='{query}', kwargs={search_kwargs}")
@@ -68,17 +72,24 @@ class RetrievalOptimization:
         for idx, doc in enumerate(vector_docs):
             logger.info(f"Vector Result {idx}: {doc.metadata}")
 
-        bm25_docs: List[Document] = self.bm25_retriever.invoke(query)
-        logger.info(f"BM25 returned {len(bm25_docs)} documents before filtering.")
-
-        # 对 BM25 结果进行后过滤以确保隔离
-        if user_id:
-            bm25_docs = [
-                doc for doc in bm25_docs if doc.metadata.get("user_id") == user_id
-            ]
-        logger.info(
-            f"BM25 returned {len(bm25_docs)} documents after filtering for user_id='{user_id}'."
-        )
+        bm25_docs: List[Document] = []
+        if self.bm25_retriever:
+            bm25_docs = self.bm25_retriever.invoke(query)
+            logger.info(f"BM25 returned {len(bm25_docs)} documents before filtering.")
+            # 对 BM25 结果进行后过滤以确保隔离
+            if course_id:
+                bm25_docs = [
+                    doc
+                    for doc in bm25_docs
+                    if doc.metadata.get("course_id") == course_id
+                ]
+            logger.info(
+                f"BM25 returned {len(bm25_docs)} documents after filtering for course_id='{course_id}'."
+            )
+        else:
+            logger.info(
+                "BM25 skipped (no in-memory chunks), using vector results only."
+            )
 
         # 使用RRF重排
         # We retrieve more chunks initially to ensure we have enough coverage for parent documents

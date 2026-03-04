@@ -16,6 +16,7 @@ from google.adk.tools.agent_tool import AgentTool
 from ..rag_agent.definition import rag_agent
 from google.genai.types import Content, Part
 from tools.rag import search_knowledge_base
+from tools.web_search import web_search
 from google.adk.agents.invocation_context import InvocationContext
 from google.adk.events import Event, EventActions
 from .. import logger
@@ -44,7 +45,7 @@ single_section_writer = LlmAgent(
     output_key="latest_section_content",
     output_schema=SingleSectionResult,
     include_contents="none",
-    tools=[search_knowledge_base],
+    tools=[search_knowledge_base, web_search],
 )
 
 # === 2. Pedagogical Evaluator ===
@@ -111,7 +112,7 @@ single_section_refiner = LlmAgent(
     include_contents="none",
     output_key="latest_section_content",
     output_schema=SingleSectionResult,
-    tools=[search_knowledge_base],
+    tools=[search_knowledge_base, web_search],
 )
 section_formatter_config = load_agent_config(__file__, "section_formatter")
 section_formatter = LlmAgent(
@@ -300,6 +301,7 @@ interactive_tutor_agent = LlmAgent(
     tools=[
         AgentTool(lesson_logic_planner),
         search_knowledge_base,
+        web_search,
     ],
     output_key="conversation_history",
 )
