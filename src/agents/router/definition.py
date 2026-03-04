@@ -4,7 +4,7 @@ from core.prompts import PromptTemplate, load_agent_config
 from google.adk.agents import LlmAgent
 from ..time_agent.definition import time_agent
 from ..qa_agent.definition import qa_agent
-from ..content_generator.definition import interactive_tutor_agent
+from ..interactive_tutor.definition import interactive_tutor_agent
 import logging
 
 logger = logging.getLogger("agents")

@@ -25,6 +25,14 @@ service AgentService {
     // 流式生成课件 Markdown，支持多轮对话（携带 session_id）
   rpc GenerateCoursewareStream(GenerateCoursewareReq) returns(stream StreamDelta);
   rpc GetTaskStatus(GetTaskStatusReq) returns(GetTaskStatusRes);
+
+  // ========== 会话管理 (ChatGPT 风格) ==========
+  // 获取用户的会话列表
+  rpc ListSessions(ListSessionsReq) returns(ListSessionsRes);
+  // 获取特定会话的历史详情
+  rpc GetSessionHistory(GetSessionHistoryReq) returns(GetSessionHistoryRes);
+  // 删除会话
+  rpc DeleteSession(DeleteSessionReq) returns(DeleteSessionRes);
 }
 
 // 通用流式增量消息体 (AskQuestionStream 和 GenerateCoursewareStream 共用)
@@ -45,6 +53,7 @@ message GradeSubjectiveReq {
   string knowledge_points = 5;
   string user_answer      = 6;
   string max_score        = 7;
+  int64  course_id        = 8; // 所属课程 ID，用于 RAG 检索上下文
 }
 
 message GradeSubjectiveRes {
@@ -58,7 +67,7 @@ message GradeSubjectiveRes {
 
 message EmbedMaterialReq {
   int64  material_id = 1;
-  int64  course_id   = 2;
+  int64  course_id   = 2; // 所属课程，用于 RAG ingest 隔离
   string title       = 3;
   string url         = 4;
   int32  type        = 5; // 2:PDF 3:文档
@@ -101,6 +110,7 @@ message GenerateQuestionsReq {
   int32  count            = 3;
   int32  type             = 4;
   int32  difficulty       = 5;
+  int64  chapter_id       = 6; // 可选：指定章节出题
 }
 
 message GenerateCourseOutlineReq {
@@ -110,10 +120,11 @@ message GenerateCourseOutlineReq {
 }
 
 message GenerateCoursewareReq {
-  int64  chapter_id   = 1;
-  string requirements = 2;
-  int64  user_id      = 3; // 用于 session 隔离
-  string session_id   = 4; // 多轮对话标识；为空则服务端新建会话并在首帧 StreamDelta 中返回
+  int64  course_id    = 1; // 所属课程 ID，用于 RAG 检索
+  int64  chapter_id   = 2;
+  string requirements = 3;
+  int64  user_id      = 4; // 用于 session 隔离
+  string session_id   = 5; // 多轮对话标识；为空则服务端新建会话并在首帧 StreamDelta 中返回
 }
 
 message GenerateTaskRes {
@@ -128,4 +139,47 @@ message GetTaskStatusRes {
   int32  status  = 1; // 0:处理中 1:已完成 2:失败
   string result  = 2;
   string message = 3;
+}
+
+// ============ 会话管理 ============
+
+message ListSessionsReq {
+  int64  user_id  = 1;
+  string app_name = 2; // 可选，过滤特定 Agent 的会话
+}
+
+message SessionInfo {
+  string session_id        = 1;
+  string app_name          = 2;
+  string last_message_peek = 3; // 预览最后一条消息
+  int64  update_time       = 4; // Unix 时间戳
+}
+
+message ListSessionsRes {
+  repeated SessionInfo sessions = 1;
+}
+
+message GetSessionHistoryReq {
+  string session_id = 1;
+  int64  user_id    = 2;
+}
+
+message MessageHistory {
+  string role    = 1; // user / assistant
+  string content = 2;
+  int64  time    = 3;
+}
+
+message GetSessionHistoryRes {
+  string                  session_id = 1;
+  repeated MessageHistory history    = 2;
+}
+
+message DeleteSessionReq {
+  string session_id = 1;
+  int64  user_id    = 2;
+}
+
+message DeleteSessionRes {
+  bool success = 1;
 }

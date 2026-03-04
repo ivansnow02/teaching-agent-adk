@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0b\x61gent.proto\x12\x05\x61gent\"S\n\x0bStreamDelta\x12\r\n\x05\x64\x65lta\x18\x01 \x01(\t\x12\x0f\n\x07sources\x18\x02 \x03(\t\x12\x10\n\x08\x66inished\x18\x03 \x01(\x08\x12\x12\n\nsession_id\x18\x04 \x01(\t\"\xb1\x01\n\x12GradeSubjectiveReq\x12\x11\n\trecord_id\x18\x01 \x01(\x03\x12\x13\n\x0bquestion_id\x18\x02 \x01(\x03\x12\x18\n\x10question_content\x18\x03 \x01(\t\x12\x17\n\x0fstandard_answer\x18\x04 \x01(\t\x12\x18\n\x10knowledge_points\x18\x05 \x01(\t\x12\x13\n\x0buser_answer\x18\x06 \x01(\t\x12\x11\n\tmax_score\x18\x07 \x01(\t\"`\n\x12GradeSubjectiveRes\x12\x13\n\x0bquestion_id\x18\x01 \x01(\x03\x12\r\n\x05score\x18\x02 \x01(\t\x12\x12\n\nis_correct\x18\x03 \x01(\x05\x12\x12\n\nai_comment\x18\x04 \x01(\t\"d\n\x10\x45mbedMaterialReq\x12\x13\n\x0bmaterial_id\x18\x01 \x01(\x03\x12\x11\n\tcourse_id\x18\x02 \x01(\x03\x12\r\n\x05title\x18\x03 \x01(\t\x12\x0b\n\x03url\x18\x04 \x01(\t\x12\x0c\n\x04type\x18\x05 \x01(\x05\"5\n\x10\x45mbedMaterialRes\x12\x10\n\x08\x61\x63\x63\x65pted\x18\x01 \x01(\x08\x12\x0f\n\x07task_id\x18\x02 \x01(\t\"(\n\x11GetEmbedStatusReq\x12\x13\n\x0bmaterial_id\x18\x01 \x01(\x03\"7\n\x11GetEmbedStatusRes\x12\x11\n\tai_status\x18\x01 \x01(\x05\x12\x0f\n\x07message\x18\x02 \x01(\t\"k\n\x0e\x41skQuestionReq\x12\x11\n\tcourse_id\x18\x01 \x01(\x03\x12\x0f\n\x07user_id\x18\x02 \x01(\x03\x12\x10\n\x08question\x18\x03 \x01(\t\x12\x0f\n\x07history\x18\x04 \x03(\t\x12\x12\n\nsession_id\x18\x05 \x01(\t\"1\n\x0e\x41skQuestionRes\x12\x0e\n\x06\x61nswer\x18\x01 \x01(\t\x12\x0f\n\x07sources\x18\x02 \x03(\t\"t\n\x14GenerateQuestionsReq\x12\x11\n\tcourse_id\x18\x01 \x01(\x03\x12\x18\n\x10knowledge_points\x18\x02 \x01(\t\x12\r\n\x05\x63ount\x18\x03 \x01(\x05\x12\x0c\n\x04type\x18\x04 \x01(\x05\x12\x12\n\ndifficulty\x18\x05 \x01(\x05\"R\n\x18GenerateCourseOutlineReq\x12\x11\n\tcourse_id\x18\x01 \x01(\x03\x12\r\n\x05topic\x18\x02 \x01(\t\x12\x14\n\x0crequirements\x18\x03 \x01(\t\"f\n\x15GenerateCoursewareReq\x12\x12\n\nchapter_id\x18\x01 \x01(\x03\x12\x14\n\x0crequirements\x18\x02 \x01(\t\x12\x0f\n\x07user_id\x18\x03 \x01(\x03\x12\x12\n\nsession_id\x18\x04 \x01(\t\"\"\n\x0fGenerateTaskRes\x12\x0f\n\x07task_id\x18\x01 \x01(\t\"#\n\x10GetTaskStatusReq\x12\x0f\n\x07task_id\x18\x01 \x01(\t\"C\n\x10GetTaskStatusRes\x12\x0e\n\x06status\x18\x01 \x01(\x05\x12\x0e\n\x06result\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t2\xda\x05\n\x0c\x41gentService\x12G\n\x0fGradeSubjective\x12\x19.agent.GradeSubjectiveReq\x1a\x19.agent.GradeSubjectiveRes\x12\x41\n\rEmbedMaterial\x12\x17.agent.EmbedMaterialReq\x1a\x17.agent.EmbedMaterialRes\x12\x44\n\x0eGetEmbedStatus\x12\x18.agent.GetEmbedStatusReq\x1a\x18.agent.GetEmbedStatusRes\x12;\n\x0b\x41skQuestion\x12\x15.agent.AskQuestionReq\x1a\x15.agent.AskQuestionRes\x12@\n\x11\x41skQuestionStream\x12\x15.agent.AskQuestionReq\x1a\x12.agent.StreamDelta0\x01\x12H\n\x11GenerateQuestions\x12\x1b.agent.GenerateQuestionsReq\x1a\x16.agent.GenerateTaskRes\x12P\n\x15GenerateCourseOutline\x12\x1f.agent.GenerateCourseOutlineReq\x1a\x16.agent.GenerateTaskRes\x12J\n\x12GenerateCourseware\x12\x1c.agent.GenerateCoursewareReq\x1a\x16.agent.GenerateTaskRes\x12N\n\x18GenerateCoursewareStream\x12\x1c.agent.GenerateCoursewareReq\x1a\x12.agent.StreamDelta0\x01\x12\x41\n\rGetTaskStatus\x12\x17.agent.GetTaskStatusReq\x1a\x17.agent.GetTaskStatusResB\x0bZ\t./agentpbb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0b\x61gent.proto\x12\x05\x61gent\"S\n\x0bStreamDelta\x12\r\n\x05\x64\x65lta\x18\x01 \x01(\t\x12\x0f\n\x07sources\x18\x02 \x03(\t\x12\x10\n\x08\x66inished\x18\x03 \x01(\x08\x12\x12\n\nsession_id\x18\x04 \x01(\t\"\xc4\x01\n\x12GradeSubjectiveReq\x12\x11\n\trecord_id\x18\x01 \x01(\x03\x12\x13\n\x0bquestion_id\x18\x02 \x01(\x03\x12\x18\n\x10question_content\x18\x03 \x01(\t\x12\x17\n\x0fstandard_answer\x18\x04 \x01(\t\x12\x18\n\x10knowledge_points\x18\x05 \x01(\t\x12\x13\n\x0buser_answer\x18\x06 \x01(\t\x12\x11\n\tmax_score\x18\x07 \x01(\t\x12\x11\n\tcourse_id\x18\x08 \x01(\x03\"`\n\x12GradeSubjectiveRes\x12\x13\n\x0bquestion_id\x18\x01 \x01(\x03\x12\r\n\x05score\x18\x02 \x01(\t\x12\x12\n\nis_correct\x18\x03 \x01(\x05\x12\x12\n\nai_comment\x18\x04 \x01(\t\"d\n\x10\x45mbedMaterialReq\x12\x13\n\x0bmaterial_id\x18\x01 \x01(\x03\x12\x11\n\tcourse_id\x18\x02 \x01(\x03\x12\r\n\x05title\x18\x03 \x01(\t\x12\x0b\n\x03url\x18\x04 \x01(\t\x12\x0c\n\x04type\x18\x05 \x01(\x05\"5\n\x10\x45mbedMaterialRes\x12\x10\n\x08\x61\x63\x63\x65pted\x18\x01 \x01(\x08\x12\x0f\n\x07task_id\x18\x02 \x01(\t\"(\n\x11GetEmbedStatusReq\x12\x13\n\x0bmaterial_id\x18\x01 \x01(\x03\"7\n\x11GetEmbedStatusRes\x12\x11\n\tai_status\x18\x01 \x01(\x05\x12\x0f\n\x07message\x18\x02 \x01(\t\"k\n\x0e\x41skQuestionReq\x12\x11\n\tcourse_id\x18\x01 \x01(\x03\x12\x0f\n\x07user_id\x18\x02 \x01(\x03\x12\x10\n\x08question\x18\x03 \x01(\t\x12\x0f\n\x07history\x18\x04 \x03(\t\x12\x12\n\nsession_id\x18\x05 \x01(\t\"1\n\x0e\x41skQuestionRes\x12\x0e\n\x06\x61nswer\x18\x01 \x01(\t\x12\x0f\n\x07sources\x18\x02 \x03(\t\"\x88\x01\n\x14GenerateQuestionsReq\x12\x11\n\tcourse_id\x18\x01 \x01(\x03\x12\x18\n\x10knowledge_points\x18\x02 \x01(\t\x12\r\n\x05\x63ount\x18\x03 \x01(\x05\x12\x0c\n\x04type\x18\x04 \x01(\x05\x12\x12\n\ndifficulty\x18\x05 \x01(\x05\x12\x12\n\nchapter_id\x18\x06 \x01(\x03\"R\n\x18GenerateCourseOutlineReq\x12\x11\n\tcourse_id\x18\x01 \x01(\x03\x12\r\n\x05topic\x18\x02 \x01(\t\x12\x14\n\x0crequirements\x18\x03 \x01(\t\"y\n\x15GenerateCoursewareReq\x12\x11\n\tcourse_id\x18\x01 \x01(\x03\x12\x12\n\nchapter_id\x18\x02 \x01(\x03\x12\x14\n\x0crequirements\x18\x03 \x01(\t\x12\x0f\n\x07user_id\x18\x04 \x01(\x03\x12\x12\n\nsession_id\x18\x05 \x01(\t\"\"\n\x0fGenerateTaskRes\x12\x0f\n\x07task_id\x18\x01 \x01(\t\"#\n\x10GetTaskStatusReq\x12\x0f\n\x07task_id\x18\x01 \x01(\t\"C\n\x10GetTaskStatusRes\x12\x0e\n\x06status\x18\x01 \x01(\x05\x12\x0e\n\x06result\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t2\xda\x05\n\x0c\x41gentService\x12G\n\x0fGradeSubjective\x12\x19.agent.GradeSubjectiveReq\x1a\x19.agent.GradeSubjectiveRes\x12\x41\n\rEmbedMaterial\x12\x17.agent.EmbedMaterialReq\x1a\x17.agent.EmbedMaterialRes\x12\x44\n\x0eGetEmbedStatus\x12\x18.agent.GetEmbedStatusReq\x1a\x18.agent.GetEmbedStatusRes\x12;\n\x0b\x41skQuestion\x12\x15.agent.AskQuestionReq\x1a\x15.agent.AskQuestionRes\x12@\n\x11\x41skQuestionStream\x12\x15.agent.AskQuestionReq\x1a\x12.agent.StreamDelta0\x01\x12H\n\x11GenerateQuestions\x12\x1b.agent.GenerateQuestionsReq\x1a\x16.agent.GenerateTaskRes\x12P\n\x15GenerateCourseOutline\x12\x1f.agent.GenerateCourseOutlineReq\x1a\x16.agent.GenerateTaskRes\x12J\n\x12GenerateCourseware\x12\x1c.agent.GenerateCoursewareReq\x1a\x16.agent.GenerateTaskRes\x12N\n\x18GenerateCoursewareStream\x12\x1c.agent.GenerateCoursewareReq\x1a\x12.agent.StreamDelta0\x01\x12\x41\n\rGetTaskStatus\x12\x17.agent.GetTaskStatusReq\x1a\x17.agent.GetTaskStatusResB\x0bZ\t./agentpbb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -35,33 +35,33 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_STREAMDELTA']._serialized_start=22
   _globals['_STREAMDELTA']._serialized_end=105
   _globals['_GRADESUBJECTIVEREQ']._serialized_start=108
-  _globals['_GRADESUBJECTIVEREQ']._serialized_end=285
-  _globals['_GRADESUBJECTIVERES']._serialized_start=287
-  _globals['_GRADESUBJECTIVERES']._serialized_end=383
-  _globals['_EMBEDMATERIALREQ']._serialized_start=385
-  _globals['_EMBEDMATERIALREQ']._serialized_end=485
-  _globals['_EMBEDMATERIALRES']._serialized_start=487
-  _globals['_EMBEDMATERIALRES']._serialized_end=540
-  _globals['_GETEMBEDSTATUSREQ']._serialized_start=542
-  _globals['_GETEMBEDSTATUSREQ']._serialized_end=582
-  _globals['_GETEMBEDSTATUSRES']._serialized_start=584
-  _globals['_GETEMBEDSTATUSRES']._serialized_end=639
-  _globals['_ASKQUESTIONREQ']._serialized_start=641
-  _globals['_ASKQUESTIONREQ']._serialized_end=748
-  _globals['_ASKQUESTIONRES']._serialized_start=750
-  _globals['_ASKQUESTIONRES']._serialized_end=799
-  _globals['_GENERATEQUESTIONSREQ']._serialized_start=801
-  _globals['_GENERATEQUESTIONSREQ']._serialized_end=917
-  _globals['_GENERATECOURSEOUTLINEREQ']._serialized_start=919
-  _globals['_GENERATECOURSEOUTLINEREQ']._serialized_end=1001
-  _globals['_GENERATECOURSEWAREREQ']._serialized_start=1003
-  _globals['_GENERATECOURSEWAREREQ']._serialized_end=1105
-  _globals['_GENERATETASKRES']._serialized_start=1107
-  _globals['_GENERATETASKRES']._serialized_end=1141
-  _globals['_GETTASKSTATUSREQ']._serialized_start=1143
-  _globals['_GETTASKSTATUSREQ']._serialized_end=1178
-  _globals['_GETTASKSTATUSRES']._serialized_start=1180
-  _globals['_GETTASKSTATUSRES']._serialized_end=1247
-  _globals['_AGENTSERVICE']._serialized_start=1250
-  _globals['_AGENTSERVICE']._serialized_end=1980
+  _globals['_GRADESUBJECTIVEREQ']._serialized_end=304
+  _globals['_GRADESUBJECTIVERES']._serialized_start=306
+  _globals['_GRADESUBJECTIVERES']._serialized_end=402
+  _globals['_EMBEDMATERIALREQ']._serialized_start=404
+  _globals['_EMBEDMATERIALREQ']._serialized_end=504
+  _globals['_EMBEDMATERIALRES']._serialized_start=506
+  _globals['_EMBEDMATERIALRES']._serialized_end=559
+  _globals['_GETEMBEDSTATUSREQ']._serialized_start=561
+  _globals['_GETEMBEDSTATUSREQ']._serialized_end=601
+  _globals['_GETEMBEDSTATUSRES']._serialized_start=603
+  _globals['_GETEMBEDSTATUSRES']._serialized_end=658
+  _globals['_ASKQUESTIONREQ']._serialized_start=660
+  _globals['_ASKQUESTIONREQ']._serialized_end=767
+  _globals['_ASKQUESTIONRES']._serialized_start=769
+  _globals['_ASKQUESTIONRES']._serialized_end=818
+  _globals['_GENERATEQUESTIONSREQ']._serialized_start=821
+  _globals['_GENERATEQUESTIONSREQ']._serialized_end=957
+  _globals['_GENERATECOURSEOUTLINEREQ']._serialized_start=959
+  _globals['_GENERATECOURSEOUTLINEREQ']._serialized_end=1041
+  _globals['_GENERATECOURSEWAREREQ']._serialized_start=1043
+  _globals['_GENERATECOURSEWAREREQ']._serialized_end=1164
+  _globals['_GENERATETASKRES']._serialized_start=1166
+  _globals['_GENERATETASKRES']._serialized_end=1200
+  _globals['_GETTASKSTATUSREQ']._serialized_start=1202
+  _globals['_GETTASKSTATUSREQ']._serialized_end=1237
+  _globals['_GETTASKSTATUSRES']._serialized_start=1239
+  _globals['_GETTASKSTATUSRES']._serialized_end=1306
+  _globals['_AGENTSERVICE']._serialized_start=1309
+  _globals['_AGENTSERVICE']._serialized_end=2039
 # @@protoc_insertion_point(module_scope)
