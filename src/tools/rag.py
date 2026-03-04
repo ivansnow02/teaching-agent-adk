@@ -52,10 +52,8 @@ async def search_knowledge_base(
     for i, doc in enumerate(results):
         source = doc.metadata.get("source", "Unknown Source")
         page = doc.metadata.get("page", "N/A")
-        score = doc.metadata.get("rrf_score", 0.0)
-        retrieval_score = doc.metadata.get("retrieval_score", 0)
         response.append(
-            f"## Result {i + 1} (Source: {source}, Page: {page}, RRF Score: {score:.4f}, Retrieval Score: {retrieval_score}):\n\n{doc.page_content}\n"
+            f"## Result {i + 1} (Source: {source}, Page: {page}):\n\n{doc.page_content}\n"
         )
 
     return "\n".join(response)

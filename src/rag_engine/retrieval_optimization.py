@@ -1,149 +1,116 @@
-from typing import Dict, Any, List
-from collections import defaultdict
-from langchain_community.retrievers import BM25Retriever
+from typing import Dict, List, Optional, Set
 from langchain_core.vectorstores import VectorStore
 from langchain_core.documents import Document
+from pymilvus import Collection
 from . import logger
-import jieba
-
-# Avoid circular import by using TYPE_CHECKING or simply implicit typing if strictly needed,
-# but here we can just import the class for type hinting if Python < 3.11 handling is okay,
-# or use Any to be safe against circular deps if DataPreparation imports this file.
-# Given the previous context `rag_engine/data_preparation.py` does not seem to import this file, so we are likely safe.
-# However, `main.py` imports both. Let's assume standard behavior.
 
 
 class RetrievalOptimization:
+    """
+    基于 Milvus 原生混合检索（Dense + BM25 Sparse）的检索优化器。
+    检索命中后，通过 parent_id 二次查询 Milvus 获取完整的 parent_content（整页文本），
+    给 LLM 提供更完整的上下文。
+    """
+
     def __init__(
         self,
         vector_store: VectorStore,
-        chunks: List[Document],
-        data_preparation: Any = None,
+        chunks: Optional[List[Document]] = None,
+        data_preparation=None,
     ):
         self.vector_store = vector_store
-        self.chunks = chunks
-        self.data_preparation = data_preparation
-        self.parent_map: Dict[str, Document] = {}
-
-        if self.data_preparation:
-            self.parent_map = self.data_preparation.build_all_parents_docs_map()
-
-        self.setup_retriever()
-
-    def _multilingual_tokenizer(self, text: str):
-        # 归一化：转小写，去除多余空格
-        text = text.lower()
-        # 使用 jieba 分词（支持中英文混合）
-        return list(jieba.cut(text))
-
-    def setup_retriever(self):
-        """设置向量检索器和bm25检索器（chunks 为空时跳过 BM25）"""
-        self.vector_retriever = self.vector_store.as_retriever(
-            search_type="similarity", search_kwargs={"k": 5}
-        )
-
-        if self.chunks:
-            # Use custom tokenizer for BM25 to support Chinese
-            self.bm25_retriever = BM25Retriever.from_documents(
-                self.chunks, k=5, preprocess_func=self._multilingual_tokenizer
-            )
-        else:
-            self.bm25_retriever = None
-            logger.info("BM25 retriever skipped (no in-memory chunks).")
+        # 获取底层的 Milvus Collection 引用，用于二次查询
+        try:
+            self.collection: Optional[Collection] = getattr(vector_store, "col", None)
+        except Exception:
+            self.collection = None
 
     def hybrid_search(
-        self, query: str, top_k: int = 3, course_id: str | None = None
+        self, query: str, top_k: int = 3, course_id: Optional[str] = None
     ) -> List[Document]:
-        """混合检索 - 结合向量检索和BM25检索，使用RRF重排。
-
-        如果提供了 course_id，则应用过滤以实现课程级数据隔离。
         """
-        # 分别获取向量检索和BM25检索结果
-        search_kwargs = {}
+        混合检索（Milvus Dense + BM25 Sparse），按 course_id 过滤。
+        检索到子 chunk 后，通过 parent_id 批量回溯整页文本。
+        """
+        search_kwargs: Dict = {"k": top_k * 3}
         if course_id:
             search_kwargs["expr"] = f"course_id == '{course_id}'"
 
-        # Use vector_store directly to ensure kwargs are passed correctly to Milvus
-        logger.info(f"Querying Milvus with: query='{query}', kwargs={search_kwargs}")
-        vector_docs: List[Document] = self.vector_store.similarity_search(
-            query, k=5, **search_kwargs
-        )
-        logger.info(f"Milvus returned {len(vector_docs)} documents.")
-        for idx, doc in enumerate(vector_docs):
-            logger.info(f"Vector Result {idx}: {doc.metadata}")
+        logger.info("Hybrid search: query='%s', kwargs=%s", query[:80], search_kwargs)
 
-        bm25_docs: List[Document] = []
-        if self.bm25_retriever:
-            bm25_docs = self.bm25_retriever.invoke(query)
-            logger.info(f"BM25 returned {len(bm25_docs)} documents before filtering.")
-            # 对 BM25 结果进行后过滤以确保隔离
-            if course_id:
-                bm25_docs = [
-                    doc
-                    for doc in bm25_docs
-                    if doc.metadata.get("course_id") == course_id
-                ]
-            logger.info(
-                f"BM25 returned {len(bm25_docs)} documents after filtering for course_id='{course_id}'."
+        try:
+            results = self.vector_store.similarity_search(query, **search_kwargs)
+        except Exception as e:
+            logger.warning("Hybrid search failed (%s), trying dense-only.", e)
+            try:
+                # 降级：手动构建 search_kwargs 避免参数冲突
+                results = self.vector_store.similarity_search(
+                    query, k=top_k * 3, expr=search_kwargs.get("expr")
+                )
+            except Exception as e2:
+                logger.error("Dense search also failed: %s", e2)
+                return []
+
+        if not results:
+            return []
+
+        # ── 批量获取父文档内容 ──────────────────────────────────────────────────
+        parent_ids: Set[str] = {
+            doc.metadata["parent_id"] for doc in results if "parent_id" in doc.metadata
+        }
+
+        parent_content_map: Dict[str, str] = {}
+        if parent_ids and self.collection:
+            try:
+                # 批量查询这些 parent_id 对应的 parent_content
+                # 注意：由于每个 chunk 都存了 parent_content，取每个 id 的第一个即可
+                ids_str = ", ".join([f"'{pid}'" for pid in parent_ids])
+                query_res = self.collection.query(
+                    expr=f"parent_id in [{ids_str}]",
+                    output_fields=["parent_id", "parent_content"],
+                    limit=len(parent_ids),
+                )
+                for item in query_res:
+                    pid = item.get("parent_id")
+                    content = item.get("parent_content")
+                    if pid and content:
+                        parent_content_map[pid] = content
+                logger.debug(
+                    "Fetched %d parent contents from Milvus.", len(parent_content_map)
+                )
+            except Exception as e:
+                logger.warning("Failed to fetch parent contents: %s", e)
+
+        # ── 组装结果 ─────────────────────────────────────────────────────────
+        seen_pids: Set[str] = set()
+        final_docs: List[Document] = []
+
+        for chunk in results:
+            pid = chunk.metadata.get("parent_id")
+
+            # 优先从批量查询的结果中获取 parent_content
+            # 如果批量查询失败，再尝试从 chunk 元数据中找（兜底）
+            p_content = parent_content_map.get(pid) or chunk.metadata.get(
+                "parent_content"
             )
-        else:
-            logger.info(
-                "BM25 skipped (no in-memory chunks), using vector results only."
-            )
 
-        # 使用RRF重排
-        # We retrieve more chunks initially to ensure we have enough coverage for parent documents
-        reranked_chunks = self._rrf_rerank(vector_docs, bm25_docs, k=60)
+            if pid and p_content:
+                if pid not in seen_pids:
+                    # 组装父文档
+                    new_meta = chunk.metadata.copy()
+                    new_meta.pop("parent_content", None)
+                    parent_doc = Document(page_content=p_content, metadata=new_meta)
+                    final_docs.append(parent_doc)
+                    seen_pids.add(pid)
+            else:
+                # 无父文档信息的 chunk 直接加入（如果还没在最终列表中）
+                # 这里为了简单，直接加入去重后的逻辑
+                cid = chunk.metadata.get("chunk_id", str(id(chunk)))
+                if cid not in seen_pids:
+                    final_docs.append(chunk)
+                    seen_pids.add(cid)
 
-        # 如果没有 data_preparation 或者 map 为空，回退到返回 chunks
-        if not self.data_preparation or not self.parent_map:
-            return reranked_chunks[:top_k]
-
-        # 映射回父文档
-        # We take top_k * 3 chunks to try to find the best top_k parent documents
-        candidate_chunks = reranked_chunks[: top_k * 3]
-        parent_docs = self.data_preparation.get_parent_documents_optimized(
-            candidate_chunks, self.parent_map
+        logger.info(
+            "Returning %d unique results (mostly parent pages).", len(final_docs)
         )
-
-        return parent_docs[:top_k]
-
-    def _rrf_rerank(
-        self, vector_docs: List[Document], bm25_docs: List[Document], k: int = 60
-    ) -> List[Document]:
-        """使用 RRF 算法对两个检索结果进行重排，支持 chunk_id 合并。"""
-
-        rrf_scores: Dict[str, float] = defaultdict(float)
-        all_docs_by_id: Dict[str, Document] = {}
-
-        def get_doc_id(doc: Document) -> str:
-            # Prefer chunk_id from metadata, fallback to content hash
-            return doc.metadata.get("chunk_id") or str(hash(doc.page_content))
-
-        for rank, doc in enumerate(vector_docs):
-            doc_id = get_doc_id(doc)
-            rrf_scores[doc_id] += 1.0 / (k + rank + 1)
-            all_docs_by_id[doc_id] = doc
-
-        for rank, doc in enumerate(bm25_docs):
-            doc_id = get_doc_id(doc)
-            rrf_scores[doc_id] += 1.0 / (k + rank + 1)
-            if doc_id not in all_docs_by_id:
-                all_docs_by_id[doc_id] = doc
-
-        # 按分数排序
-        sorted_ids = sorted(
-            all_docs_by_id.keys(),
-            key=lambda did: rrf_scores[did],
-            reverse=True,
-        )
-
-        reranked_docs: List[Document] = []
-        for doc_id in sorted_ids:
-            doc = all_docs_by_id[doc_id]
-            score = rrf_scores[doc_id]
-            doc.metadata["rrf_score"] = score
-            reranked_docs.append(doc)
-            logger.debug("Doc ID: %s, RRF Score: %s", doc_id, score)
-
-        return reranked_docs
+        return final_docs[:top_k]
