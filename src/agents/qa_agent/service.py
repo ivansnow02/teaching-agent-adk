@@ -27,5 +27,6 @@ async def ask_question_stream(request, runner: InMemoryRunner):
         session_id=request.session_id or f"qa_{request.user_id}",
         message_text=message_text,
         initial_state=initial_state,
+        history=getattr(request, "history", None),
     ):
         yield event

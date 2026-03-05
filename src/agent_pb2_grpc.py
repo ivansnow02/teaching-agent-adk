@@ -86,6 +86,21 @@ class AgentServiceStub(object):
                 request_serializer=agent__pb2.GetTaskStatusReq.SerializeToString,
                 response_deserializer=agent__pb2.GetTaskStatusRes.FromString,
                 _registered_method=True)
+        self.ListSessions = channel.unary_unary(
+                '/agent.AgentService/ListSessions',
+                request_serializer=agent__pb2.ListSessionsReq.SerializeToString,
+                response_deserializer=agent__pb2.ListSessionsRes.FromString,
+                _registered_method=True)
+        self.GetSessionHistory = channel.unary_unary(
+                '/agent.AgentService/GetSessionHistory',
+                request_serializer=agent__pb2.GetSessionHistoryReq.SerializeToString,
+                response_deserializer=agent__pb2.GetSessionHistoryRes.FromString,
+                _registered_method=True)
+        self.DeleteSession = channel.unary_unary(
+                '/agent.AgentService/DeleteSession',
+                request_serializer=agent__pb2.DeleteSessionReq.SerializeToString,
+                response_deserializer=agent__pb2.DeleteSessionRes.FromString,
+                _registered_method=True)
 
 
 class AgentServiceServicer(object):
@@ -159,6 +174,28 @@ class AgentServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListSessions(self, request, context):
+        """========== 会话管理 (ChatGPT 风格) ==========
+        获取用户的会话列表
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetSessionHistory(self, request, context):
+        """获取特定会话的历史详情
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteSession(self, request, context):
+        """删除会话
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_AgentServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -211,6 +248,21 @@ def add_AgentServiceServicer_to_server(servicer, server):
                     servicer.GetTaskStatus,
                     request_deserializer=agent__pb2.GetTaskStatusReq.FromString,
                     response_serializer=agent__pb2.GetTaskStatusRes.SerializeToString,
+            ),
+            'ListSessions': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListSessions,
+                    request_deserializer=agent__pb2.ListSessionsReq.FromString,
+                    response_serializer=agent__pb2.ListSessionsRes.SerializeToString,
+            ),
+            'GetSessionHistory': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetSessionHistory,
+                    request_deserializer=agent__pb2.GetSessionHistoryReq.FromString,
+                    response_serializer=agent__pb2.GetSessionHistoryRes.SerializeToString,
+            ),
+            'DeleteSession': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteSession,
+                    request_deserializer=agent__pb2.DeleteSessionReq.FromString,
+                    response_serializer=agent__pb2.DeleteSessionRes.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -485,6 +537,87 @@ class AgentService(object):
             '/agent.AgentService/GetTaskStatus',
             agent__pb2.GetTaskStatusReq.SerializeToString,
             agent__pb2.GetTaskStatusRes.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListSessions(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent.AgentService/ListSessions',
+            agent__pb2.ListSessionsReq.SerializeToString,
+            agent__pb2.ListSessionsRes.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetSessionHistory(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent.AgentService/GetSessionHistory',
+            agent__pb2.GetSessionHistoryReq.SerializeToString,
+            agent__pb2.GetSessionHistoryRes.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteSession(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/agent.AgentService/DeleteSession',
+            agent__pb2.DeleteSessionReq.SerializeToString,
+            agent__pb2.DeleteSessionRes.FromString,
             options,
             channel_credentials,
             insecure,

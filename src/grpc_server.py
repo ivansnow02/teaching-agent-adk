@@ -38,6 +38,9 @@ import grpc
 import redis.asyncio as aioredis
 from dotenv import load_dotenv
 from google.adk.runners import InMemoryRunner
+from google.adk.events.event import Event
+from google.adk.sessions.database_session_service import DatabaseSessionService
+from google.adk.apps.app import App
 
 import agent_pb2
 import agent_pb2_grpc
@@ -176,6 +179,7 @@ class AgentServiceServicer(agent_pb2_grpc.AgentServiceServicer):
         courseware_runner: InMemoryRunner,
         rag_engine: RAGEngine,
         redis: aioredis.Redis,
+        session_service: DatabaseSessionService,
     ):
         self.grader_runner = grader_runner
         self.question_runner = question_runner
@@ -185,6 +189,7 @@ class AgentServiceServicer(agent_pb2_grpc.AgentServiceServicer):
         self.courseware_runner = courseware_runner
         self.rag_engine = rag_engine
         self.redis = redis
+        self.session_service = session_service
 
     # ------------------------------------------------------------------
     # 判卷
@@ -514,6 +519,142 @@ class AgentServiceServicer(agent_pb2_grpc.AgentServiceServicer):
             message=data.get("message", ""),
         )
 
+    # ------------------------------------------------------------------
+    # 会话管理 (ChatGPT 风格)
+    # ------------------------------------------------------------------
+
+    async def ListSessions(
+        self,
+        request: agent_pb2.ListSessionsReq,
+        context: grpc.aio.ServicerContext,
+    ) -> agent_pb2.ListSessionsRes:
+        logger.info(f"ListSessions: user_id={request.user_id}")
+        try:
+            # ADK DatabaseSessionService.list_sessions 返回 ListSessionsResponse
+            response = await self.session_service.list_sessions(
+                app_name="teaching_agent",  # 统一使用 teaching_agent
+                user_id=str(request.user_id),
+            )
+            sessions = response.sessions
+
+            pb_sessions = []
+            for s in sessions:
+                # 尝试获取最后一条消息预览
+                last_msg = ""
+                # 如果 session 对象本身没带 events，尝试查一下
+                events = s.events
+                if not events:
+                    # 某些实现中 list_sessions 可能不带 events，按需获取
+                    try:
+                        full_s = await self.session_service.get_session(
+                            app_name="teaching_agent",
+                            user_id=s.user_id,
+                            session_id=s.session_id,
+                        )
+                        events = full_s.events if full_s else []
+                    except:
+                        events = []
+
+                if events:
+                    last_event = events[-1]
+                    if last_event.content and last_event.content.parts:
+                        last_msg = last_event.content.parts[0].text[
+                            :100
+                        ]  # 稍长一点预览
+
+                pb_sessions.append(
+                    agent_pb2.SessionInfo(
+                        session_id=s.id,  # ADK 使用 id 而非 session_id
+                        app_name=s.app_name,
+                        last_message_peek=last_msg,
+                        update_time=int(s.last_update_time)
+                        if hasattr(s, "last_update_time") and s.last_update_time
+                        else 0,
+                    )
+                )
+
+            return agent_pb2.ListSessionsRes(sessions=pb_sessions)
+        except Exception as e:
+            logger.exception("ListSessions ERROR")
+            context.set_code(grpc.StatusCode.INTERNAL)
+            context.set_details(str(e))
+            return agent_pb2.ListSessionsRes()
+
+    async def GetSessionHistory(
+        self,
+        request: agent_pb2.GetSessionHistoryReq,
+        context: grpc.aio.ServicerContext,
+    ) -> agent_pb2.GetSessionHistoryRes:
+        logger.info(f"GetSessionHistory: session_id={request.session_id}")
+        try:
+            logger.info(
+                f"Retrieving session history for session_id={request.session_id}"
+            )
+            session = await self.session_service.get_session(
+                app_name="teaching_agent",  # 显式提供 app_name
+                user_id=str(request.user_id),
+                session_id=request.session_id,
+            )
+            if not session:
+                logger.warning(f"Session not found: {request.session_id}")
+                context.set_code(grpc.StatusCode.NOT_FOUND)
+                return agent_pb2.GetSessionHistoryRes()
+
+            logger.info(
+                f"Session found: {session.id}, events count: {len(session.events)}"
+            )
+
+            history = []
+            from src.core.runner_utils import ROLE_MAP_ADK_TO_PB
+
+            for event in session.events:
+                if event.content and event.content.parts:
+                    # 获取文本内容
+                    text_content = event.content.parts[0].text
+                    # 如果文本为空，说明可能是工具调用或其他非对话事件，跳过
+                    if not text_content:
+                        continue
+
+                    # 使用统一的角色映射：model -> assistant
+                    role = ROLE_MAP_ADK_TO_PB.get(
+                        event.content.role, event.content.role
+                    )
+                    history.append(
+                        agent_pb2.MessageHistory(
+                            role=role,
+                            content=text_content,
+                            time=int(event.timestamp)
+                            if hasattr(event, "timestamp") and event.timestamp
+                            else 0,
+                        )
+                    )
+
+            return agent_pb2.GetSessionHistoryRes(
+                session_id=request.session_id, history=history
+            )
+        except Exception as e:
+            logger.exception("GetSessionHistory ERROR")
+            context.set_code(grpc.StatusCode.INTERNAL)
+            context.set_details(str(e))
+            return agent_pb2.GetSessionHistoryRes()
+
+    async def DeleteSession(
+        self,
+        request: agent_pb2.DeleteSessionReq,
+        context: grpc.aio.ServicerContext,
+    ) -> agent_pb2.DeleteSessionRes:
+        logger.info(f"DeleteSession: session_id={request.session_id}")
+        try:
+            await self.session_service.delete_session(
+                app_name="teaching_agent",  # 显式提供 app_name
+                user_id=str(request.user_id),
+                session_id=request.session_id,
+            )
+            return agent_pb2.DeleteSessionRes(success=True)
+        except Exception as e:
+            logger.exception("DeleteSession ERROR")
+            return agent_pb2.DeleteSessionRes(success=False)
+
     # 已移除通用任务运行器，逻辑已全部下沉到专有异步函数。
 
 
@@ -541,6 +682,27 @@ def _build_rag_prompt(request: agent_pb2.AskQuestionReq) -> str:
 
 
 async def serve() -> None:
+    # -----------------------------------------------------------------------
+    # SQLAlchemy Event Listener: 拦截并修复 MySQL `key` 关键字冲突
+    # 这是一种标准且优雅的 AOP 方式，无需侵入式修改三方库源码。
+    # -----------------------------------------------------------------------
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    @event.listens_for(Engine, "before_cursor_execute", retval=True)
+    def intercept_mysql_reserved_keyword(
+        conn, cursor, statement, parameters, context, executemany
+    ):
+        # 拦截由于 ADK 库使用 raw sql 且未对 key 关键字进行转义所引发的语法错误
+        if "adk_internal_metadata" in statement:
+            if " key = " in statement:
+                statement = statement.replace(" key = ", " `key` = ")
+            elif " key=" in statement:
+                statement = statement.replace(" key=", " `key`=")
+        return statement, parameters
+
+    # -----------------------------------------------------------------------
+
     # 1. 初始化 Redis
     logger.info(f"Connecting to Redis: {REDIS_URL}")
     redis = aioredis.from_url(REDIS_URL, encoding="utf-8", decode_responses=False)
@@ -555,20 +717,44 @@ async def serve() -> None:
     except Exception as e:
         logger.error(f"RAGEngine initialization failed (continuing): {e}")
 
-    # 3. 初始化各 ADK Runner
-    grader_runner = InMemoryRunner(agent=grader_agent, app_name="teaching_grader")
-    question_runner = InMemoryRunner(agent=question_agent, app_name="teaching_question")
-    qa_runner = InMemoryRunner(agent=qa_agent, app_name="teaching_qa")
+    # 3. 初始化持久化 SessionService (MySQL)
+    db_url = os.getenv(
+        "DATABASE_URL", "mysql+aiomysql://root:root@127.0.0.1:3306/teaching_course"
+    )
+    logger.info(f"Initializing DatabaseSessionService with {db_url}")
+    session_service = DatabaseSessionService(db_url=db_url)
+    # DatabaseSessionService 会在第一次操作时通过 _prepare_tables 延迟初始化表结构
+
+    # 4. 初始化各 ADK Runner，手动注入 session_service 以绕过 __init__ 限制
+    # 统一使用 app_name="teaching_agent" 以确保 session 共享
+    grader_runner = InMemoryRunner(
+        app=App(name="teaching_agent", root_agent=grader_agent)
+    )
+    grader_runner.session_service = session_service
+
+    question_runner = InMemoryRunner(
+        app=App(name="teaching_agent", root_agent=question_agent)
+    )
+    question_runner.session_service = session_service
+
+    qa_runner = InMemoryRunner(app=App(name="teaching_agent", root_agent=qa_agent))
+    qa_runner.session_service = session_service
+
     outline_runner = InMemoryRunner(
-        agent=course_outline_agent, app_name="teaching_outline"
+        app=App(name="teaching_agent", root_agent=course_outline_agent)
     )
+    outline_runner.session_service = session_service
+
     tutor_runner = InMemoryRunner(
-        agent=interactive_tutor_agent, app_name="teaching_tutor"
+        app=App(name="teaching_agent", root_agent=interactive_tutor_agent)
     )
+    tutor_runner.session_service = session_service
+
     courseware_runner = InMemoryRunner(
-        agent=lesson_generation_pipeline, app_name="teaching_courseware"
+        app=App(name="teaching_agent", root_agent=lesson_generation_pipeline)
     )
-    logger.info("InMemoryRunners initialized.")
+    courseware_runner.session_service = session_service
+    logger.info("InMemoryRunners initialized with persistent DatabaseSessionService.")
 
     # 4. 启动 gRPC 服务器
     server = grpc.aio.server(
@@ -588,6 +774,7 @@ async def serve() -> None:
             courseware_runner=courseware_runner,
             rag_engine=rag_engine,
             redis=redis,
+            session_service=session_service,
         ),
         server,
     )

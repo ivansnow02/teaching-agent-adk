@@ -30,6 +30,7 @@ async def generate_courseware_stream(request, runner: InMemoryRunner):
         or f"courseware_{request.chapter_id}_{request.user_id}",
         message_text=message_text,
         initial_state=initial_state,
+        history=getattr(request, "history", None),
     ):
         yield event
 

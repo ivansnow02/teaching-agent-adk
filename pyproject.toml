@@ -30,6 +30,8 @@ dependencies = [
     "grpcio-tools>=1.62.0",
     "redis[asyncio]>=5.0.0",
     "ddgs>=8.1.1",
+    "aiomysql>=0.3.2",
+    "sqlalchemy>=2.0.45",
 ]
 
 [build-system]
